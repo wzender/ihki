@@ -6730,8 +6730,11 @@ function render(r){
   if(story&&!(!r.unrelated&&s>STORY.pass)) storyRetry();
   if(bubbleCat()){ bubbleOutcome(r); return; }
   if(!driving&&!r.unrelated&&s>=AUTO_NEXT.minimum){   // driving mode moves on by itself, in its own loop
-    if($("autoNextOn").checked){ $("status").textContent=`ציון ${s} ✓ עוברים למשפט הבא`; startAutoNext(); }
-    else $("status").textContent=`ציון ${s} ✓ לחצו „הבא” כדי להמשיך`;
+    // it moves on by itself only after a clean recording: with notes on the pronunciation (or a word missed) it stays,
+    // so they can be read, and waits for "הבא"
+    const notes=(r.tips||[]).length+(r.issues||[]).length;
+    if($("autoNextOn").checked&&!notes){ $("status").textContent=`ציון ${s} ✓ עוברים למשפט הבא`; startAutoNext(); }
+    else $("status").textContent=notes?`ציון ${s} ✓ יש כמה הערות למטה · לחצו „הבא” כשתסיימו`:`ציון ${s} ✓ לחצו „הבא” כדי להמשיך`;
   }
 }
 

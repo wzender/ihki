@@ -2874,3 +2874,24 @@ def test_a_long_sentence_gets_the_time_and_the_pauses_it_takes_to_say(site):
     assert r["short"] == {"maxSpeech": 10000, "endSilence": 1000}   # as before
     assert r["long"] == {"maxSpeech": 28000, "endSilence": 2000}   # 20 words: 28 s to say it, 2 s pauses between them
     assert r["huge"]["maxSpeech"] == 45000   # and never more than the server scores
+
+
+AUTO_NEXT_CLEAN = """
+await sleep(1500);
+const p=PHRASES.find(p=>p.listed!==false&&CATS.some(c=>c.id===p.cat&&!c.story&&!c.learn&&!c.match&&!c.write&&!c.text));
+pickCat(p.cat); await sleep(300);
+$("autoNextOn").checked=true;
+const base={score:88,unrelated:false,tips:[],issues:[],words:[]};
+render({...base,issues:[{sound:"ح",word_tr:"חַאל",score:40,heard:"ה"}]});
+out.withNotes=[$("status").textContent,autoNext!==null];
+cancelAutoNext();
+render(base);
+out.clean=[$("status").textContent,autoNext!==null];
+cancelAutoNext();
+"""
+
+
+def test_it_moves_on_by_itself_only_after_a_clean_recording(site):
+    r = site("dana@x.com", AUTO_NEXT_CLEAN)
+    assert "הערות" in r["withNotes"][0] and r["withNotes"][1] is False   # notes to read: it stays and waits for "הבא"
+    assert "עוברים למשפט הבא" in r["clean"][0] and r["clean"][1] is True
