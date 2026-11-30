@@ -255,7 +255,7 @@ body[data-view=verbs] #vids{max-width:none;gap:6px;margin-top:0}
 #vids .wl-meta{margin:8px 2px;padding:0;border:0;background:none;color:var(--muted);font-size:14px;text-align:start}
 #vids .wl-lesson{display:flex;justify-content:space-between;margin:14px 0 6px;color:var(--olive);font-size:14px}
 #vids .wl-word{display:grid;grid-template-columns:minmax(100px,auto) 1fr auto auto;align-items:center;gap:10px;width:100%;margin-bottom:6px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:start;cursor:pointer}
-#vids .wl-word.playing{border-color:var(--olive)}
+#vids .wl-word.playing{border-color:var(--olive)}#vids .wl-word.new{border-color:var(--olive);box-shadow:inset -4px 0 0 var(--olive)}
 #vids .wl-tr{display:flex;flex-direction:column;font:700 20px/1.35 var(--f-tr)}
 #vids .wl-pl{font:500 14px/1.3 var(--f-tr);color:var(--muted)}#vids .wl-pl i{font:400 12px var(--f-body);font-style:normal}
 #vids .wl-he{color:var(--muted);font:500 16px var(--f-body)}#vids .wl-ok{color:var(--ok);font-weight:700}#vids .wl-play{font-size:18px}
@@ -3659,27 +3659,42 @@ $("vtConjClose").onclick=()=>$("vtConjDlg").close();
 /* The words learnt so far (מילים ופעלים ‣ מילים): every word of the lessons' word lists up to the lesson the student is
    on, by lesson, in Hebrew letters with its meaning; a noun's plural where a teacher approved it (plurals.json); ✓ where
    the student already said it well; 🔊 says it; a search in Hebrew or in Hebrew letters. */
-let WORD_PLURALS={}, wtMode=store.get("ihki.wordsMode","verbs"), wlQuery="";
+let WORD_PLURALS={}, wtMode=store.get("ihki.wordsMode","verbs"), wlQuery="", wlAt=null;
 const plainHe=t=>String(t||"").replace(/[\u0591-\u05C7]/g,"").replace(/[^\u05D0-\u05EAa-z0-9 ]/gi,"").trim();
 function drawWordList(box){
-  const rank=reachedRank(), place=id=>ALL_LESSONS.findIndex(l=>l.id===id);
-  const lessons=LESSONS.filter(l=>!l.soon&&(rank<0||place(l.id)<=rank));
+  const lessons=LESSONS.filter(l=>!l.soon), place=id=>ALL_LESSONS.findIndex(l=>l.id===id);
   const learn=new Map(ALL_CATS.filter(c=>c.learn).map(c=>[c.id,c.lesson]));
-  const words=lessons.map(l=>({l,list:PHRASES.filter(p=>learn.get(p.cat)===l.id)})).filter(g=>g.list.length);
-  const all=words.flatMap(g=>g.list), good=all.filter(p=>best[p.id]!=null&&best[p.id]>=EXCELLENT).length;
+  const groups=lessons.map(l=>({l,list:PHRASES.filter(p=>learn.get(p.cat)===l.id)}));
   const search=mark("vt-search wl-search","","input"); search.type="search"; search.placeholder="חיפוש: בעברית או בתעתיק"; search.value=wlQuery;
   search.setAttribute("aria-label","חיפוש מילה");
+  if(!groups.some(g=>g.list.length)){ box.append(search,mark("wl-meta","המילים יופיעו כאן כשתגיעו לשיעור הראשון.","p")); return; }
+  // the slider, as the verbs': a stop per lesson of the class, the words up to the one it is on (the student's own first)
+  const rank=reachedRank(), me=Math.max(0,lessons.findIndex(l=>place(l.id)===rank)), end=lessons.length-1;
+  if(!lessons.some(l=>l.id===wlAt)) wlAt=lessons[me].id;
+  const slide=mark("vt-slide","","div"), label=document.createElement("label"), out=document.createElement("output");
+  const range=mark("vt-range","","div"), input=document.createElement("input"), ticks=mark("vt-ticks","","div");
+  input.type="range"; input.min=0; input.max=end; input.step=1; input.value=lessons.findIndex(l=>l.id===wlAt); input.id="wlLesson";
+  input.setAttribute("aria-label","המילים עד השיעור"); input.title="גררו כדי לראות את המילים של שיעורים אחרים"; label.htmlFor="wlLesson"; label.append("מילים עד",out);
+  const at=i=>end?i/end:0;
+  for(let i=0;i<=end;i++){ const t=document.createElement("i"); t.style.setProperty("--at",`${at(i)*100}%`); ticks.append(t); }
+  const anchor=(i,text,cls)=>{ const b=mark(`vt-anchor ${cls}`,text,"button"); b.type="button"; b.style.setProperty("--at",at(i)); b.onclick=()=>{ input.value=i; input.oninput(); }; range.append(b); };
+  range.append(input,ticks);
+  if(me===end) anchor(end,"📍 השיעור שלי · אחרון","me end");
+  else{ anchor(me,"📍 השיעור שלי",`me${me===0?" start":""}${at(end)-at(me)<.3?" low":""}`); anchor(end,`🏁 ${lessons[end].name}`,"end"); }
+  slide.append(label,range);
   const meta=mark("wl-meta","","p"), list=mark("wl-list","","div");
-  box.append(search,meta,list);
-  if(!all.length){ meta.textContent="המילים יופיעו כאן כשתגיעו לשיעור הראשון."; return; }
+  box.append(search,slide,meta,list);
   const draw=()=>{
-    const q=plainHe(wlQuery); list.replaceChildren(); let shown=0;
+    out.textContent=(lessons.find(l=>l.id===wlAt)||{}).name||"";
+    const upto=place(wlAt), words=groups.filter(g=>g.list.length&&place(g.l.id)<=upto), all=words.flatMap(g=>g.list);
+    const good=all.filter(p=>best[p.id]!=null&&best[p.id]>=EXCELLENT).length, q=plainHe(wlQuery);
+    list.replaceChildren(); let shown=0;
     for(const {l,list:ws} of words){
       const mine=q?ws.filter(p=>plainHe(p.he).includes(q)||plainHe(p.tr).includes(q)||plainHe(WORD_PLURALS[p.tr]).includes(q)):ws;
       if(!mine.length) continue; shown+=mine.length;
       if(!q){ const h=mark("wl-lesson",""); h.append(mark("",lessonName(l),"b"),mark("",`${ws.length} מילים`,"small")); list.append(h); }
       for(const p of mine){
-        const row=mark("wl-word","","button"), word=mark("wl-tr",""), tr=mark("","","span"); row.type="button";
+        const row=mark("wl-word"+(l.id===wlAt&&upto>place(lessons[0].id)?" new":""),"","button"), word=mark("wl-tr",""), tr=mark("","","span"); row.type="button";
         setTr(tr,p.tr); word.append(tr);
         const pl=WORD_PLURALS[p.tr]; if(pl){ const s=mark("wl-pl",""); s.append(mark("","רבים: ","i")); const t=mark("","","span"); setTr(t,pl); s.append(t); word.append(s); }
         const ok=best[p.id]!=null&&best[p.id]>=EXCELLENT;
@@ -3689,8 +3704,9 @@ function drawWordList(box){
         list.append(row);
       }
     }
-    meta.textContent=q?(shown?`${shown} תוצאות`:"לא נמצאה מילה כזו"):`${all.length} מילים עד ${lessonName(words.at(-1).l)} · ${good} כבר אמרתם טוב ✓`;
+    meta.textContent=!all.length?"עוד אין מילים עד השיעור הזה.":q?(shown?`${shown} תוצאות`:"לא נמצאה מילה כזו"):`${all.length} מילים עד ${lessonName(words.at(-1).l)} · ${good} כבר אמרתם טוב ✓`;
   };
+  input.oninput=()=>{ wlAt=lessons[+input.value].id; draw(); };
   search.oninput=()=>{ wlQuery=search.value; draw(); };
   draw();
 }

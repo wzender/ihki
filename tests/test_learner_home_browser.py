@@ -2960,6 +2960,10 @@ const s=document.querySelector("#vids .wl-search"); s.value="דלת"; s.dispatch
 out.found=[...document.querySelectorAll("#vids .wl-word")].map(r=>r.querySelector(".wl-he").textContent);
 out.kept=localStorage.getItem("ihki.wordsMode");
 out.arabic=/[\\u0600-\\u06ff]/.test(document.getElementById("vids").textContent.replace(/[\\u0651]/g,""));
+s.value=""; s.dispatchEvent(new Event("input"));
+const r=document.getElementById("wlLesson"); out.slider=!!r; const many=document.querySelectorAll("#vids .wl-word").length;
+r.value=0; r.oninput(); out.first=[document.querySelectorAll("#vids .wl-word").length,document.querySelectorAll("#vids .wl-lesson").length];
+out.many=many;
 """
 
 
@@ -2970,3 +2974,4 @@ def test_the_words_learnt_so_far_by_lesson_with_their_plurals(site):
     assert "בַּאבּ" in r["door"] and "רבים:" in r["door"] and "אַבְּוַאבּ" in r["door"]   # an approved plural
     assert "דלת" in r["found"] and len(r["found"]) <= 3
     assert r["kept"] == '"words"' and not r["arabic"]   # Hebrew letters only
+    assert r["slider"] and r["first"][1] == 1 and r["first"][0] < r["many"]   # the slider: the first lesson's words alone
