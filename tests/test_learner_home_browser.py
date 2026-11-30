@@ -2957,7 +2957,11 @@ out.lessons=[...document.querySelectorAll("#vids .wl-lesson b")].map(b=>b.textCo
 const door=[...document.querySelectorAll("#vids .wl-word")].find(r=>r.textContent.includes("דלת"));
 out.door=door?door.textContent:"";
 const s=document.querySelector("#vids .wl-search"); s.value="דלת"; s.dispatchEvent(new Event("input")); await sleep(50);
-out.found=[...document.querySelectorAll("#vids .wl-word")].map(r=>r.querySelector(".wl-he").textContent);
+out.found=[...document.querySelectorAll("#vids .wl-word")].map(r=>r.querySelector(".wl-he span").textContent);
+const look=async q=>{ s.value=q; s.dispatchEvent(new Event("input")); await sleep(30);
+  const first=document.querySelector("#vids .wl-word"); return first?[first.querySelector(".wl-tr").textContent,first.classList.contains("hero"),document.querySelector("#vids .wl-meta").textContent]:null; };
+out.plain=await look("באב"); out.article=await look("בחר"); out.typo=await look("סיירה"); out.plural=await look("אבואב");
+out.he=await look("מכונית"); out.none=await look("זזזזזז");
 out.kept=localStorage.getItem("ihki.wordsMode");
 out.arabic=/[\\u0600-\\u06ff]/.test(document.getElementById("vids").textContent.replace(/[\\u0651]/g,""));
 s.value=""; s.dispatchEvent(new Event("input"));
@@ -2972,6 +2976,12 @@ def test_the_words_learnt_so_far_by_lesson_with_their_plurals(site):
     assert r["tab"] == "מילים ופעלים" and r["seg"] == ["פעלים", "מילים", "המילון שלי"] and r["defaultVerbs"]
     assert "מילים עד" in r["meta"] and r["lessons"] and "שיעור 1" in r["lessons"][0]
     assert "בַּאבּ" in r["door"] and "רבים:" in r["door"] and "אַבְּוַאבּ" in r["door"]   # an approved plural
-    assert "דלת" in r["found"] and len(r["found"]) <= 3
+    assert r["found"][0] == "דלת"
+    assert r["plain"][0].startswith("בַּאבּ") and r["plain"][1]   # no points typed: found, the best as a card of its own
+    assert r["article"][0].startswith("אֵלְבַּחַר")   # the article is not needed
+    assert r["typo"][0].startswith("סַיַ") and "אולי" in r["typo"][2]   # a near miss is offered
+    assert r["plural"][0].startswith("בַּאבּ")   # by the plural too
+    assert r["he"][0].startswith("סַיַ") and r["he"][1]
+    assert r["none"] is None
     assert r["kept"] == '"words"' and not r["arabic"]   # Hebrew letters only
     assert r["slider"] and r["first"][1] == 1 and r["first"][0] < r["many"]   # the slider: the first lesson's words alone
