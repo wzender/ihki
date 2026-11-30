@@ -2920,3 +2920,26 @@ def test_watched_marks_are_joined_across_devices(site):
     assert r["up"] == {"videos": [{"kind": "library", "id": 9}]}   # this device's go up to the account
     assert "5" in r["kept"]
     assert r["sent"] == {"videos": [{"kind": "library", "id": 12}]}   # a new mark is sent at once
+
+
+VIDEO_NEXT = """
+await sleep(1200);
+const sec=(LIB_VISIBLE[0])||"d1";
+LIBRARY=[{id:801,section:sec,title:"ראשון",embed:"https://player.vimeo.com/video/1?"},{id:802,section:sec,title:"שני",embed:"https://player.vimeo.com/video/2?"},
+         {id:803,section:sec,title:"שלישי",embed:"https://player.vimeo.com/video/3?"}];
+libWatched={};
+showView("library"); await sleep(300);
+[...document.querySelectorAll("#vids button")].find(b=>b.textContent.includes("ראשון")).click(); await sleep(100);
+out.first=[$("videoTitle").textContent,$("videoNext").hidden,$("videoNext").title];
+$("videoNext").click(); await sleep(100);
+out.second=[$("videoTitle").textContent,!!libWatched[802]];
+$("videoNext").click(); await sleep(100);
+out.last=[$("videoTitle").textContent,$("videoNext").hidden];
+"""
+
+
+def test_a_section_s_videos_play_one_after_another_with_next(site):
+    r = site("boss@x.com", VIDEO_NEXT)
+    assert r["first"] == ["ראשון", False, "הסרטון הבא: שני"]
+    assert r["second"] == ["שני", True]   # the next one, marked as watched
+    assert r["last"] == ["שלישי", True]   # no "הבא" after the last

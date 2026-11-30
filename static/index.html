@@ -2362,7 +2362,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
   </form>
 </dialog>
 <dialog id="videoDlg" aria-labelledby="videoTitle">
-  <div class="dlg-head"><h2 id="videoTitle"></h2><button class="btn" id="videoSubsBtn" type="button" title="מה נכתב על הסרטון: תעתיק ותרגום, תעתיק בלבד, או כלום" hidden></button><button class="btn" id="videoFull">⛶ מסך מלא</button><button class="btn" id="videoClose">סגירה</button></div>
+  <div class="dlg-head"><h2 id="videoTitle"></h2><button class="btn" id="videoSubsBtn" type="button" title="מה נכתב על הסרטון: תעתיק ותרגום, תעתיק בלבד, או כלום" hidden></button><button class="btn" id="videoFull">⛶ מסך מלא</button><button class="btn primary" id="videoNext" type="button" hidden>הבא ◀</button><button class="btn" id="videoClose">סגירה</button></div>
   <div id="videoBox"></div>
 </dialog>
 <dialog id="wordsDlg" aria-labelledby="wordsTitle">
@@ -3443,7 +3443,7 @@ function gameMeta(fresh,minutes){
   m.append(mark("game-time",`⏱ כ-${minutes} דק׳`)); return m;
 }
 function drawNav(){   // the tabs, and the screen of videos when one is on show
-  const view=document.body.dataset.view||"", box=$("vids"), d=today();
+  const view=document.body.dataset.view||"", box=$("vids"), d=today(); box._videos=[];   // drawn again: its list of videos too
   if(view!=="games") tutorList=false;   // another tab: the games tab opens on its games again
   for(const b of $("nav").children){
     if(b.dataset.view===view) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current");
@@ -3461,7 +3461,8 @@ function drawNav(){   // the tabs, and the screen of videos when one is on show
     const b=mark(now?"now":"","","button"), t=document.createElement("bdi"); t.textContent=v.title;
     b.append(mark("","▶\uFE0E","i"),t); if(seen[v.id]) b.append(mark("seen","✓ צפיתם","small")); if(when) b.append(mark("when",when,"small"));
     if(now) b.append(mark("watch","▶\uFE0E צפייה בסרטון","span"));
-    b.onclick=()=>{ markWatched(seen===dailyWatched?"daily":"library",v.id); pushAfterVideo=seen===dailyWatched; playVideo(v,true); };   // the box closing draws this again
+    const kind=seen===dailyWatched?"daily":"library", list=(into._videos=into._videos||[]); if(v.embed) list.push(v);   // the videos shown together: "הבא" goes down them
+    b.onclick=()=>{ markWatched(kind,v.id); pushAfterVideo=seen===dailyWatched; playVideo(v,true,{list,kind}); };   // the box closing draws this again
     into.append(b);
   };
   if(view==="home"){
@@ -5274,7 +5275,8 @@ function videoSubs(f,subs,start){
   subsOff=()=>{ subsAt=null; clearInterval(calling); clearInterval(ticking); removeEventListener("message",hear); btn.hidden=true; subsOff=null; $("wordCard")?.remove(); };
   return box;
 }
-function playVideo(v,preview){   // preview: the teacher looks at it from the panel, which marks nothing
+let videoQueue=null;   // {list, kind}: the videos a video was opened among (a section, the daily videos), for "הבא"
+function playVideo(v,preview,queue){   // preview: the teacher looks at it from the panel, which marks nothing
   const f=document.createElement("iframe"), subs=v.subs&&v.subs.length?v.subs:null, tall=!!(subs||v.tall);
   if(subsOff) subsOff();
   if(!$("videoDlg").open) videoFrom=placeNow();   // where it was opened from, and closes back to
@@ -5286,10 +5288,17 @@ function playVideo(v,preview){   // preview: the teacher looks at it from the pa
   f.src=v.embed+(subs&&/youtube/.test(v.embed)?"&enablejsapi=1&fs=0":"")
     +(from==null?"":/vimeo/.test(v.embed)?`&autoplay=1#t=${from}s`:`&autoplay=1&start=${from}`); f.title=v.title; f.allow="autoplay; fullscreen; picture-in-picture"; f.allowFullscreen=true; f.referrerPolicy="strict-origin-when-cross-origin";   // YouTube's player asks who embeds it
   $("videoTitle").textContent=v.title; $("videoBox").replaceChildren(f,...(subs?[videoSubs(f,subs,v.start)]:[])); $("videoDlg").showModal();
+  videoQueue=queue&&queue.list&&queue.list.length>1?queue:null;
+  const at=videoQueue?videoQueue.list.findIndex(x=>x.id===v.id):-1, next=at>=0?videoQueue.list[at+1]:null;
+  $("videoNext").hidden=!next; if(next){ $("videoNext").title=$("videoNext").ariaLabel="הסרטון הבא: "+next.title; }
   if(v.fill&&document.fullscreenEnabled&&!document.fullscreenElement) $("videoDlg").requestFullscreen?.().catch(()=>{});   // a path's video: the whole screen, the browser's bars too where it can (not an iPhone)
   if(!preview){ watched[v.id]=1; store.set("ihki.watched",watched); }
 }
 $("storyVideo").onclick=()=>{ const c=CATS.find(c=>c.id===cat); if(c&&c.video) playVideo({embed:c.video,title:c.name,subs:PHRASES.filter(p=>p.cat===c.id&&p.at!=null).sort((a,b)=>a.at-b.at)},true); };   // marks nothing: the topic's progress is its lines'
+$("videoNext").onclick=()=>{   // the next video of the section (or of the daily videos), marked as watched
+  const q=videoQueue; if(!q) return; const at=q.list.findIndex(x=>x.id===(videoOn||{}).id), next=q.list[at+1]; if(!next) return;
+  markWatched(q.kind,next.id); playVideo(next,true,q);
+};
 $("videoClose").onclick=()=>{ videoWide(false); $("videoDlg").classList.remove("tall"); if(subsOff) subsOff(); $("videoBox").replaceChildren(); $("videoDlg").close(); };   // the frame goes now, not only on the box's "close": the video stops at once
 // the whole screen for the video. An iPhone cannot do it for a frame (only the player's own button, inside it): there the
 // box itself grows over the whole page, and the same button brings it back
