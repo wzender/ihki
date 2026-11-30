@@ -156,6 +156,13 @@ CREATE_LEARNER_CLASS_STATE = (
     "alter table public.learner_class_state enable row level security; "
     "revoke all on public.learner_class_state from anon, authenticated;")
 
+# Which videos an account has opened (the daily videos and the library's), kept by email so a phone and a computer agree.
+CREATE_VIDEO_WATCHED = (
+    "create table public.video_watched (email text not null, kind text not null check (kind in ('library','daily')), "
+    "video_id bigint not null, watched_at timestamptz not null default now(), primary key (email, kind, video_id)); "
+    "alter table public.video_watched enable row level security; "
+    "revoke all on public.video_watched from anon, authenticated; notify pgrst, 'reload schema';")
+
 # Application-owned data. Supabase's auth users and managed schemas are deliberately not copied.
 BACKUP_TABLES = (
     "dailies", "library", "library_sections", "videos", "texts", "classes", "writings", "tutors", "flags",
@@ -877,6 +884,39 @@ class SupabaseAuth:
                 raise AuthUnavailable("the table learner_class_state is missing; run in Supabase's SQL editor: "
                                       f"{CREATE_LEARNER_CLASS_STATE}") from e
             raise
+
+    def watched_videos(self, email: str) -> dict[str, list[int]] | None:
+        """The videos this account opened, on any device: {"library": [ids], "daily": [ids]}. None before the table
+        `video_watched` is made (the page then keeps the marks on the device); other failures raise."""
+        if not self.secret:
+            return None
+        q = urllib.parse.urlencode({"select": "kind,video_id", "email": f"eq.{email.strip().lower()}", "limit": 5000})
+        try:
+            rows = self._admin(f"/rest/v1/video_watched?{q}") or []
+        except AuthUnavailable as e:
+            if "answered 404" not in str(e):
+                raise
+            log.warning("the table `video_watched` is missing: watched marks stay on each device")
+            return None
+        out: dict[str, list[int]] = {"library": [], "daily": []}
+        for r in rows:
+            if r.get("kind") in out:
+                out[r["kind"]].append(int(r["video_id"]))
+        return out
+
+    def mark_watched(self, email: str, marks: list[tuple[str, int]]) -> bool:
+        """Keeps that this account opened these videos ([(kind, id)]); False before the table is made."""
+        if not self.secret or not marks:
+            return False
+        rows = [{"email": email.strip().lower(), "kind": k, "video_id": int(i)} for k, i in marks]
+        try:
+            self._admin("/rest/v1/video_watched?on_conflict=email,kind,video_id", "POST", rows,
+                        prefer="resolution=ignore-duplicates,return=minimal")
+        except AuthUnavailable as e:
+            if "answered 404" in str(e):
+                return False
+            raise
+        return True
 
     def _put_object(self, bucket: str, name: str, data: bytes, mime: str) -> bool:
         """Stores a recording in a private storage bucket; False (logged) when it cannot be stored."""

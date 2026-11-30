@@ -3012,7 +3012,7 @@ function syncVidsBtn(){   // the videos button in the path's progress bar: shown
   daily.hidden=false; daily.classList.toggle("new",fresh>0);
   daily.title=next?next.title:mine.length?"להיום אין סרטון חדש":"עוד אין סרטונים יומיים";
   daily.setAttribute("aria-label","סרטון יומי: "+daily.title);
-  daily.onclick=()=>{ if(next){ dailyWatched[next.id]=1; store.set("ihki.dailyWatched",dailyWatched); pushAfterVideo=true; playVideo(next,true); syncVidsBtn(); } else showView("daily"); };
+  daily.onclick=()=>{ if(next){ markWatched("daily",next.id); pushAfterVideo=true; playVideo(next,true); syncVidsBtn(); } else showView("daily"); };
   const lib=$("libBtn"); lib.hidden=!LIB_OK||!(libDigital().length||libVideos().some(v=>libDigitalIds().has(v.section)));
   for(const [btn,v] of [[b,"daily"],[lib,"library"]]) if(document.body.dataset.view===v) btn.setAttribute("aria-current","page"); else btn.removeAttribute("aria-current");
 }
@@ -3456,12 +3456,12 @@ function drawNav(){   // the tabs, and the screen of videos when one is on show
       const a=mark("lib-doc","","a"), t=document.createElement("bdi"); t.textContent=v.title;
       a.href=v.doc; a.target="_blank"; a.rel="noopener"; a.append(mark("","📄","i"),t,mark("when","קובץ · נפתח בחלון חדש","small"));
       if(seen[v.id]) a.append(mark("seen","✓ נפתח","small"));
-      a.onclick=()=>{ seen[v.id]=1; store.set(key,seen); setTimeout(()=>drawNav(),300); }; into.append(a); return;
+      a.onclick=()=>{ markWatched(seen===dailyWatched?"daily":"library",v.id); setTimeout(()=>drawNav(),300); }; into.append(a); return;
     }
     const b=mark(now?"now":"","","button"), t=document.createElement("bdi"); t.textContent=v.title;
     b.append(mark("","▶\uFE0E","i"),t); if(seen[v.id]) b.append(mark("seen","✓ צפיתם","small")); if(when) b.append(mark("when",when,"small"));
     if(now) b.append(mark("watch","▶\uFE0E צפייה בסרטון","span"));
-    b.onclick=()=>{ seen[v.id]=1; store.set(key,seen); pushAfterVideo=seen===dailyWatched; playVideo(v,true); };   // the box closing draws this again
+    b.onclick=()=>{ markWatched(seen===dailyWatched?"daily":"library",v.id); pushAfterVideo=seen===dailyWatched; playVideo(v,true); };   // the box closing draws this again
     into.append(b);
   };
   if(view==="home"){
@@ -5050,6 +5050,35 @@ const libLeaves=(nodes=LIB_SECTIONS,path=[])=>nodes.flatMap(n=>{   // the sectio
   const here=[...path,n.name], own=n.holds_videos!==undefined?n.holds_videos:!n.children;
   return [...(own?[{id:n.id,name:n.name,label:here.join(" · "),parent:!!(n.children&&n.children.length)}]:[]),...(n.children?libLeaves(n.children,here):[])];
 });
+/* Which videos were opened is the account's, not the device's (GET/POST /api/me/watched): a mark is kept on the device
+   at once and sent to the server; on signing in, the marks of every device are joined (the server's here, this
+   device's there). Before the server's table is made, the marks stay on each device, as they always were. */
+let watchedSend=[], watchedTimer=0;
+function markWatched(kind,id){
+  const seen=kind==="daily"?dailyWatched:libWatched; if(seen[id]) return;
+  seen[id]=1; store.set(kind==="daily"?"ihki.dailyWatched":"ihki.libWatched",seen);
+  if(!AUTH_URL||!ENTERED) return;
+  watchedSend.push({kind,id:+id}); clearTimeout(watchedTimer); watchedTimer=setTimeout(watchedFlush,800);
+}
+function watchedFlush(){
+  const videos=watchedSend.splice(0).filter(v=>Number.isInteger(v.id)&&v.id>0); if(!videos.length) return;
+  api("/api/me/watched",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({videos:videos.slice(0,500)})}).catch(()=>{});
+}
+async function syncWatched(){
+  if(!AUTH_URL) return;
+  try{
+    const r=await api("/api/me/watched"); if(!r.ok) return; const d=await r.json(); if(!d.kept) return;
+    const up=[];
+    for(const [kind,seen,key] of [["library",libWatched,"ihki.libWatched"],["daily",dailyWatched,"ihki.dailyWatched"]]){
+      const there=new Set((d[kind]||[]).map(String));
+      for(const id of there) seen[id]=1;
+      for(const id of Object.keys(seen)) if(!there.has(id)&&+id>0) up.push({kind,id:+id});
+      store.set(key,seen);
+    }
+    if(up.length) api("/api/me/watched",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({videos:up.slice(0,500)})}).catch(()=>{});
+    syncVidsBtn(); if(["daily","library"].includes(document.body.dataset.view)) drawNav();
+  }catch{}
+}
 let DAILIES=[], dailyWatched=store.get("ihki.dailyWatched",{});   // the library, for a teacher: {id, level, title, url, embed}; {daily video id: the day it was opened on}
 let VIDEOS=[], watched=store.get("ihki.watched",{});   // {id, lesson, title, url, embed, pos, ord} of the student's lessons; {video id: 1}
 /* A lesson's topics in the path's order: the course's own, {c, n} with the topic's number, and among them what the teacher
@@ -11988,7 +12017,7 @@ async function openNotified(search){   // what a notification asks for: an admin
   await contentReady.catch(()=>{});
   const [kind,id]=ref.split("-"), list=daily?[...dailyVideos(),...DAILIES]:LIBRARY;
   const v=list.find(x=>String(x.id)===id&&x.embed); if(!v) return;
-  const seen=daily?dailyWatched:libWatched; seen[v.id]=1; store.set(daily?"ihki.dailyWatched":"ihki.libWatched",seen);
+  markWatched(daily?"daily":"library",v.id);
   playVideo(v,true); showView(daily?"daily":"library");   // drawn again, with the video marked
 }
 function enter(){
@@ -12156,7 +12185,7 @@ if(AUTH_URL){
           const progress=loadProgress().then(()=>{ if(PHRASES.length&&$("wrap").inert) startCat(); if(document.body.dataset.view==="home") drawNav(); });
           // the home opens once the progress is in (or after 5s, so a slow server does not leave the logo up); click() runs math.js's start too
           if(straight||toVideo) Promise.race([progress.catch(()=>{}),new Promise(r=>setTimeout(r,5000))]).then(()=>{ if(!ENTERED) (straight?start:$("practiceBtn")).click(); });
-          contentReady=loadContent(); loadWriting(); loadTutor(); }
+          contentReady=loadContent(); loadWriting(); loadTutor(); syncWatched(); }
       }catch(e){ $("logo-splash")?.classList.remove("skip"); untilWheelStops(); start.hidden=false; throw e; } },0);   // a failure here still lets the student in, and shows under the logo
     });
   }

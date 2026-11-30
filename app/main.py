@@ -46,7 +46,7 @@ from logtail import LogtailHandler
 from .arabic_diacritics import point_arabic, tts_arabic
 from . import feedback as feedback_notes
 from . import lab
-from .auth import AuthUnavailable, ClassConflict, FlagExists, MAX_MONITOR_ATTEMPTS, SupabaseAuth, load_auth
+from .auth import AuthUnavailable, ClassConflict, CREATE_VIDEO_WATCHED, FlagExists, MAX_MONITOR_ATTEMPTS, SupabaseAuth, load_auth
 from .keystore import (CREATE_APP_SECRETS, MAX_LEN as MAX_KEY_LEN, MIGRATE_APP_SECRETS, NAMES as KEY_NAMES, KeyRefused,
                        VOICE_SETTINGS, check as check_key, eleven as eleven_api, load_keys)
 from .live import LiveConflict, LiveStore
@@ -1047,6 +1047,43 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 **({"teaches": [{"id": c["id"], "name": c["name"], "lessons": class_lessons(c)}
                                   for c in user.get("teaches", [])]} if user and user.get("teaches") else {}),
                 "lessons": lessons}
+
+    @app.get("/api/me/watched")
+    def my_watched(user: dict | None = Depends(signed_in)):
+        """The videos this account opened, on any of its devices: {"library": [ids], "daily": [ids]}, and "kept": false
+        before the table is made (a manager then gets the command that makes it, in "setup")."""
+        a = app.state.auth
+        if a is None or user is None:
+            return {"library": [], "daily": [], "kept": False}
+        try:
+            got = a.watched_videos(user["email"]) if hasattr(a, "watched_videos") else None
+        except AuthUnavailable as e:
+            raise HTTPException(503, f"watched videos not available: {e}")
+        if got is None:
+            return {"library": [], "daily": [], "kept": False,
+                    **({"setup": CREATE_VIDEO_WATCHED} if has_permission(user, "management.access") else {})}
+        return {**got, "kept": True}
+
+    @app.post("/api/me/watched")
+    def mark_my_watched(body: dict = Body(...), user: dict | None = Depends(signed_in)):
+        """Keeps that this account opened videos: {"videos": [{"kind": "library" | "daily", "id"}]} (at most 500)."""
+        a = app.state.auth
+        if a is None or user is None:
+            raise HTTPException(401, "sign in required")
+        items = body.get("videos") if isinstance(body, dict) else None
+        if not isinstance(items, list) or len(items) > 500:
+            raise HTTPException(400, "videos: a list of up to 500 {kind, id}")
+        marks = []
+        for v in items:
+            kind, vid = (v or {}).get("kind"), (v or {}).get("id")
+            if kind not in ("library", "daily") or not isinstance(vid, int) or isinstance(vid, bool) or vid <= 0:
+                raise HTTPException(400, "each video: {kind: library or daily, id: a positive number}")
+            marks.append((kind, vid))
+        try:
+            kept = a.mark_watched(user["email"], marks) if hasattr(a, "mark_watched") else False
+        except AuthUnavailable as e:
+            raise HTTPException(503, f"watched videos not kept: {e}")
+        return {"ok": True, "kept": kept}
 
     @app.put("/api/me/classes/{class_id}/current-lesson")
     def set_current_lesson(class_id: int, body: dict = Body(...), user: dict | None = Depends(signed_in)):

@@ -2895,3 +2895,28 @@ def test_it_moves_on_by_itself_only_after_a_clean_recording(site):
     r = site("dana@x.com", AUTO_NEXT_CLEAN)
     assert "הערות" in r["withNotes"][0] and r["withNotes"][1] is False   # notes to read: it stays and waits for "הבא"
     assert "עוברים למשפט הבא" in r["clean"][0] and r["clean"][1] is True
+
+
+WATCHED_SYNC = """
+await sleep(1000);
+const posted=[]; const real=window.fetch;
+window.fetch=(url,opts={})=>{ const u=String(url);
+  if(u.includes("/api/me/watched")){
+    if((opts.method||"GET")==="POST"){ posted.push(JSON.parse(opts.body)); return Promise.resolve(new Response('{"ok":true,"kept":true}',{status:200})); }
+    return Promise.resolve(new Response(JSON.stringify({library:[5],daily:[2],kept:true}),{status:200}));
+  }
+  return real(url,opts); };
+libWatched={9:1}; dailyWatched={};
+await syncWatched(); await sleep(100);
+out.lib=Object.keys(libWatched).sort(); out.daily=Object.keys(dailyWatched); out.up=posted[0];
+out.kept=JSON.parse(localStorage.getItem("ihki.libWatched")||"{}");
+markWatched("library",12); await sleep(1100); out.sent=posted[1];
+"""
+
+
+def test_watched_marks_are_joined_across_devices(site):
+    r = site("dana@x.com", WATCHED_SYNC)
+    assert r["lib"] == ["5", "9"] and r["daily"] == ["2"]   # the server's (another device's) and this one's
+    assert r["up"] == {"videos": [{"kind": "library", "id": 9}]}   # this device's go up to the account
+    assert "5" in r["kept"]
+    assert r["sent"] == {"videos": [{"kind": "library", "id": 12}]}   # a new mark is sent at once
