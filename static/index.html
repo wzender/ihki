@@ -3709,8 +3709,10 @@ function drawWordList(box){
   slide.append(label,range);
   const meta=mark("wl-meta","","p"), list=mark("wl-list","","div");
   box.append(search,slide,meta,list);
-  const verbs=PHRASES.filter(p=>p.binyan&&GAMES.some(g=>g.id===p.cat)&&lessons.some(l=>l.id===p.unlock));
-  const entries=[...groups.flatMap(g=>g.list.map(p=>({p,l:g.l}))),...verbs.map(p=>({p,l:lessons.find(l=>l.id===p.unlock),verb:true}))]
+  // the dictionary reaches back to the start of the course: a stage ב class knows stage א's words too
+  const known=ALL_LESSONS.filter(l=>!l.soon&&place(l.id)<=place(lessons[end].id));
+  const verbs=PHRASES.filter(p=>p.binyan&&GAMES.some(g=>g.id===p.cat)&&known.some(l=>l.id===p.unlock));
+  const entries=[...known.flatMap(l=>PHRASES.filter(p=>learn.get(p.cat)===l.id).map(p=>({p,l}))),...verbs.map(p=>({p,l:known.find(l=>l.id===p.unlock),verb:true}))]
     .map(e=>({...e,keys:[...dictForms(e.p.tr),...String(e.p.tr).split(/,\s*/).flatMap(dictForms),...dictForms(WORD_PLURALS[e.p.tr]),
                          ...String(e.p.he).split(/[,،/]\s*/).map(dictKey).filter(Boolean)]}));
   const dictRow=(e,hero)=>{   // one entry: the word (and the plural), its meaning, where it is learnt, ✓ and 🔊

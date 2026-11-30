@@ -2985,3 +2985,19 @@ def test_the_words_learnt_so_far_by_lesson_with_their_plurals(site):
     assert r["none"] is None
     assert r["kept"] == '"words"' and not r["arabic"]   # Hebrew letters only
     assert r["slider"] and r["first"][1] == 1 and r["first"][0] < r["many"]   # the slider: the first lesson's words alone
+
+
+DICT_EARLIER = """
+await sleep(1500);
+document.querySelector('#nav [data-view="verbs"]').click(); await sleep(200);
+[...document.querySelectorAll("#vids .wt-seg button")][1].click(); await sleep(300);
+const s=document.querySelector("#vids .wl-search"); s.value="מכונית"; s.dispatchEvent(new Event("input")); await sleep(50);
+const first=document.querySelector("#vids .wl-word"); out.first=first?[first.querySelector(".wl-tr").textContent,first.querySelector(".wl-where").textContent]:null;
+"""
+
+
+def test_a_stage_b_student_finds_stage_a_words_in_the_dictionary(site):
+    from test_learner_home import CLASSES
+    site.auth.layout = site.auth.layout + [CLASSES[4]]   # שלב ב, lessons 2.1-2.6, for gil
+    r = site("gil@x.com", DICT_EARLIER)
+    assert r["first"] and r["first"][0].startswith("סַיַ") and "שלב א" in r["first"][1]
