@@ -442,6 +442,19 @@ def youtube_link(text: str) -> str | None:
     return YOUTUBE_KEPT + m[1] if m else None
 
 
+PLURALS_FILE = Path(__file__).with_name("plurals.json")
+
+
+def approved_plurals() -> dict[str, str]:
+    """The plural of each noun of the lessons' word lists that a teacher approved (plurals.json), by the singular's
+    Hebrew letters: {singular tr: plural tr}. A draft is not given: a wrong plural is worse than none."""
+    try:
+        rows = json.loads(PLURALS_FILE.read_text(encoding="utf-8")).get("plurals", {})
+    except (OSError, ValueError):
+        return {}
+    return {tr: p["tr"] for tr, p in rows.items() if isinstance(p, dict) and p.get("status") == "approved" and p.get("tr")}
+
+
 def video_link(text: str) -> str | None:
     """A link to a video as it is kept, of Vimeo or of YouTube. None when the text is neither."""
     return vimeo_link(text) or youtube_link(text)
@@ -3495,7 +3508,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                     "phrases": public_phrases(draft), "preview": "draft",
                     "voices": [{"id": i, "name": n} for n, i in playback_voices().items()]}
         return {"levels": LEVELS, "lessons": LESSONS, "categories": CATEGORIES, "games": GAMES, "phrases": public_phrases(),
-                "voices": [{"id": i, "name": n} for n, i in playback_voices().items()]}
+                "voices": [{"id": i, "name": n} for n, i in playback_voices().items()], "plurals": approved_plurals()}
 
     reached_cache: dict[str, tuple[float, dict]] = {}
 

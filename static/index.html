@@ -249,6 +249,16 @@ body.manage #logoutBtn{position:static;display:block;margin:24px auto 32px}   /*
    lesson's verbs fit on a screen; on a wide screen the cards flow into as many columns as fit. Tapping the Arabic says it. */
 body[data-view=verbs] .wrap{max-width:none}
 body[data-view=verbs] #vids{max-width:none;gap:6px;margin-top:0}
+#vids .wt-seg{display:flex;gap:4px;margin:4px 0 12px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+#vids .wt-seg button{flex:1;min-height:40px;border:0;border-radius:10px;background:none;color:var(--muted);font:700 15px var(--f-body);cursor:pointer}
+#vids .wt-seg button.on{background:var(--olive);color:var(--on-olive)}
+#vids .wl-meta{margin:8px 2px;padding:0;border:0;background:none;color:var(--muted);font-size:14px;text-align:start}
+#vids .wl-lesson{display:flex;justify-content:space-between;margin:14px 0 6px;color:var(--olive);font-size:14px}
+#vids .wl-word{display:grid;grid-template-columns:minmax(100px,auto) 1fr auto auto;align-items:center;gap:10px;width:100%;margin-bottom:6px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:start;cursor:pointer}
+#vids .wl-word.playing{border-color:var(--olive)}
+#vids .wl-tr{display:flex;flex-direction:column;font:700 20px/1.35 var(--f-tr)}
+#vids .wl-pl{font:500 14px/1.3 var(--f-tr);color:var(--muted)}#vids .wl-pl i{font:400 12px var(--f-body);font-style:normal}
+#vids .wl-he{color:var(--muted);font:500 16px var(--f-body)}#vids .wl-ok{color:var(--ok);font-weight:700}#vids .wl-play{font-size:18px}
 #vids .vt-top{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 14px}
 .vt-bar{display:flex;flex-direction:column;gap:8px}
 @media (min-width:900px){.vt-bar{display:grid;grid-template-columns:minmax(0,28em) minmax(0,1fr);align-items:center;gap:14px}}
@@ -2111,7 +2121,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     </span>
   </button>
   <section id="vids" aria-live="polite"></section>
-  <nav id="nav" aria-label="ניווט"><button data-view="home" hidden>בית</button><button data-view="">מסלול</button><button data-view="live" hidden>שיעור חי</button><button data-view="verbs">פעלים</button><button data-view="games" hidden>משחקים</button><button data-view="refer">חבר מביא חבר</button></nav>
+  <nav id="nav" aria-label="ניווט"><button data-view="home" hidden>בית</button><button data-view="">מסלול</button><button data-view="live" hidden>שיעור חי</button><button data-view="verbs">מילים ופעלים</button><button data-view="games" hidden>משחקים</button><button data-view="refer">חבר מביא חבר</button></nav>
   <nav class="path" id="path" aria-label="מסלול הלימוד"></nav>
   <section class="live-page" id="liveView" aria-live="polite"></section>
   <button id="toNow" hidden></button>
@@ -3509,8 +3519,15 @@ function drawNav(){   // the tabs, and the screen of videos when one is on show
       if(gameBest[game.id]!=null){ const record=typeof gameBest[game.id]==="object"?gameBest[game.id]:{score:gameBest[game.id],total:BUBBLE_ROUND}; b.append(mark("game-best",`🏆 הציון הטוב ביותר: ${record.score}/${record.total}`,"small")); }
       b.onclick=()=>pickCat(game.id); box.append(b);
     }
-  }else if(view==="verbs"){
-    drawVerbTable(box);
+  }else if(view==="verbs"){   // the words and the verbs learnt so far: a switch between them, and the student's own dictionary
+    const seg=mark("wt-seg","","div"); seg.setAttribute("role","tablist");
+    for(const [k,label] of [["verbs","פעלים"],["words","מילים"],["mine","המילון שלי"]]){
+      const b=mark(k===wtMode?"on":"",label,"button"); b.type="button"; b.setAttribute("role","tab"); b.setAttribute("aria-selected",String(k===wtMode));
+      b.onclick=()=>{ if(k==="mine"){ openWords(); return; } wtMode=k; store.set("ihki.wordsMode",k); drawNav(); };
+      seg.append(b);
+    }
+    box.append(seg);
+    if(wtMode==="words") drawWordList(box); else drawVerbTable(box);
   }else if(view==="daily"){
     const mine=dailyVideos(), now=mine.filter(v=>v.date===d), was=mine.filter(v=>v.date<d), back=mark("back","","button");
     back.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-back"/></svg> '+(homeClass()?"חזרה לדף הבית":"חזרה למסלול"); back.onclick=backHome;
@@ -3639,6 +3656,44 @@ async function openVerbConj(p){   // a click on a verb of the table: all its for
   if(missing) body.append(mark("vc-note","— צורה שעוד לא הוזנה.","p"));
 }
 $("vtConjClose").onclick=()=>$("vtConjDlg").close();
+/* The words learnt so far (מילים ופעלים ‣ מילים): every word of the lessons' word lists up to the lesson the student is
+   on, by lesson, in Hebrew letters with its meaning; a noun's plural where a teacher approved it (plurals.json); ✓ where
+   the student already said it well; 🔊 says it; a search in Hebrew or in Hebrew letters. */
+let WORD_PLURALS={}, wtMode=store.get("ihki.wordsMode","verbs"), wlQuery="";
+const plainHe=t=>String(t||"").replace(/[\u0591-\u05C7]/g,"").replace(/[^\u05D0-\u05EAa-z0-9 ]/gi,"").trim();
+function drawWordList(box){
+  const rank=reachedRank(), place=id=>ALL_LESSONS.findIndex(l=>l.id===id);
+  const lessons=LESSONS.filter(l=>!l.soon&&(rank<0||place(l.id)<=rank));
+  const learn=new Map(ALL_CATS.filter(c=>c.learn).map(c=>[c.id,c.lesson]));
+  const words=lessons.map(l=>({l,list:PHRASES.filter(p=>learn.get(p.cat)===l.id)})).filter(g=>g.list.length);
+  const all=words.flatMap(g=>g.list), good=all.filter(p=>best[p.id]!=null&&best[p.id]>=EXCELLENT).length;
+  const search=mark("vt-search wl-search","","input"); search.type="search"; search.placeholder="חיפוש: בעברית או בתעתיק"; search.value=wlQuery;
+  search.setAttribute("aria-label","חיפוש מילה");
+  const meta=mark("wl-meta","","p"), list=mark("wl-list","","div");
+  box.append(search,meta,list);
+  if(!all.length){ meta.textContent="המילים יופיעו כאן כשתגיעו לשיעור הראשון."; return; }
+  const draw=()=>{
+    const q=plainHe(wlQuery); list.replaceChildren(); let shown=0;
+    for(const {l,list:ws} of words){
+      const mine=q?ws.filter(p=>plainHe(p.he).includes(q)||plainHe(p.tr).includes(q)||plainHe(WORD_PLURALS[p.tr]).includes(q)):ws;
+      if(!mine.length) continue; shown+=mine.length;
+      if(!q){ const h=mark("wl-lesson",""); h.append(mark("",lessonName(l),"b"),mark("",`${ws.length} מילים`,"small")); list.append(h); }
+      for(const p of mine){
+        const row=mark("wl-word","","button"), word=mark("wl-tr",""), tr=mark("","","span"); row.type="button";
+        setTr(tr,p.tr); word.append(tr);
+        const pl=WORD_PLURALS[p.tr]; if(pl){ const s=mark("wl-pl",""); s.append(mark("","רבים: ","i")); const t=mark("","","span"); setTr(t,pl); s.append(t); word.append(s); }
+        const ok=best[p.id]!=null&&best[p.id]>=EXCELLENT;
+        row.append(word,mark("wl-he",p.he,"span"),mark("wl-ok",ok?"✓":"","span"),mark("wl-play","🔊","span"));
+        row.setAttribute("aria-label",`${p.tr}: ${p.he}${pl?`, ברבים ${pl}`:""}${ok?", כבר אמרתם טוב":""}. השמעה`);
+        row.onclick=async()=>{ row.classList.add("playing"); try{ const a=await answerAudio(p.id); if(a) await playUrl(a.url,true); else await speakLocal(p.ar_pointed||p.ar,"ar"); }catch{} row.classList.remove("playing"); };
+        list.append(row);
+      }
+    }
+    meta.textContent=q?(shown?`${shown} תוצאות`:"לא נמצאה מילה כזו"):`${all.length} מילים עד ${lessonName(words.at(-1).l)} · ${good} כבר אמרתם טוב ✓`;
+  };
+  search.oninput=()=>{ wlQuery=search.value; draw(); };
+  draw();
+}
 function drawVerbTable(box){
   const lessons=LESSONS.filter(l=>!l.soon), place=id=>ALL_LESSONS.findIndex(l=>l.id===id);
   const all=PHRASES.filter(p=>p.binyan&&GAMES.some(g=>g.id===p.cat));
@@ -11943,7 +11998,7 @@ function useLessons(ids){   // the path shows these lessons only (null: every on
   if(CATS.length&&!CATS.some(c=>c.id===cat&&said(c))) cat=(CATS.find(said)||CATS[0]).id;   // e.g. the last topic was a game
 }
 const ready=(COURSE_PREVIEW?api("/api/phrases"):fetch("/api/phrases")).then(r=>{ if(!r.ok) throw new Error(`phrases: ${r.status}`); return r.json(); }).then(d=>{
-  ALL_LEVELS=d.levels||[]; ALL_LESSONS=d.lessons||[]; ALL_CATS=d.categories||[]; GAMES=d.games||[]; PHRASES=d.phrases||[];
+  ALL_LEVELS=d.levels||[]; ALL_LESSONS=d.lessons||[]; ALL_CATS=d.categories||[]; GAMES=d.games||[]; PHRASES=d.phrases||[]; WORD_PLURALS=d.plurals||{};
   if(d.preview==="draft"){   // a manager sees the course's draft: say so on every screen, with the way out
     const b=mark("course-preview-banner","","div"); b.setAttribute("role","status");
     const out=mark("btn","יציאה מהתצוגה","button"); out.onclick=()=>setCoursePreview(false);

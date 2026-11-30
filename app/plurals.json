@@ -1,0 +1,287 @@
+{
+ "_about": "Plural forms of the nouns in the lessons' word lists, by the singular's Hebrew letters (tr). status 'approved' is shown to students; 'draft' waits for an Arabic teacher's check. source 'course': the plural is a word of the course itself.",
+ "plurals": {
+  "בַּאבּ": {
+   "ar": "ابواب",
+   "tr": "אַבְּוַאבּ",
+   "status": "approved",
+   "source": "course"
+  },
+  "בֵּית": {
+   "ar": "بيوت",
+   "tr": "בְּיוּת",
+   "status": "approved",
+   "source": "course"
+  },
+  "כֻּרְסִי": {
+   "ar": "كراسي",
+   "tr": "כַּרַאסִי",
+   "status": "approved",
+   "source": "course"
+  },
+  "וַלַד": {
+   "ar": "اولاد",
+   "tr": "אַוְלַאד",
+   "status": "approved",
+   "source": "course"
+  },
+  "סֻאַאל": {
+   "ar": "اسئلة",
+   "tr": "אַסְאִלֵה",
+   "status": "approved",
+   "source": "course"
+  },
+  "הַדִיֵّה": {
+   "ar": "هدايا",
+   "tr": "הַדַאיַא",
+   "status": "approved",
+   "source": "course"
+  },
+  "גַ'אר": {
+   "ar": "جيران",
+   "tr": "גִ'ירַאן",
+   "status": "approved",
+   "source": "course"
+  },
+  "שֻבַּّאכּ": {
+   "ar": "شبابيك",
+   "tr": "שַבַּאבִּיכּ",
+   "status": "approved",
+   "source": "course"
+  },
+  "סַיַّארַה": {
+   "ar": "سيّارات",
+   "tr": "סַיַّארַאת",
+   "status": "approved",
+   "source": "course"
+  },
+  "חַארַה": {
+   "ar": "حارات",
+   "tr": "חַארַאת",
+   "status": "approved",
+   "source": "course"
+  },
+  "בִּנְת": {
+   "ar": "بنات",
+   "tr": "בַּנַאת",
+   "status": "approved",
+   "source": "course"
+  },
+  "כַּלְבּ": {
+   "ar": "كلاب",
+   "tr": "כְּלַאבּ",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "טַאוְלֵה": {
+   "ar": "طاولات",
+   "tr": "טַאוְלַאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "טַיַّארַה": {
+   "ar": "طيّارات",
+   "tr": "טַיַّארַאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "צַאחֵבּ": {
+   "ar": "صحاب",
+   "tr": "צְחַאבּ",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "עֻ'רְפֵה": {
+   "ar": "غرف",
+   "tr": "עֻ'רַף",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "גַ'בֵּל": {
+   "ar": "جبال",
+   "tr": "גְ'בַּאל",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "סֵיעַה": {
+   "ar": "ساعات",
+   "tr": "סַאעַאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "מַחַלّ": {
+   "ar": "محلّات",
+   "tr": "מַחַלַّאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "שַהֵר": {
+   "ar": "اشهر",
+   "tr": "אַשְהֻר",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "לוֹן": {
+   "ar": "الوان",
+   "tr": "אַלְוַאן",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "עֹרְס": {
+   "ar": "عراس",
+   "tr": "עְרַאס",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "עִ'נְוֵה": {
+   "ar": "غناني",
+   "tr": "עְ'נַאנִי",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "בַּנְטַלוֹן": {
+   "ar": "بنطلونات",
+   "tr": "בַּנְטַלוֹנַאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "דַקִיקַה": {
+   "ar": "دقايق",
+   "tr": "דַקַאיֵק",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "וַרְדֵה": {
+   "ar": "ورود",
+   "tr": "וְרוּד",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "רַאס": {
+   "ar": "روس",
+   "tr": "רְאוּס",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "שַנְטַה": {
+   "ar": "شنط",
+   "tr": "שֻנַט",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "פִכְּרַה": {
+   "ar": "افكار",
+   "tr": "אַפְכַּאר",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "כְּתַאבּ": {
+   "ar": "كتب",
+   "tr": "כֻּתֻבּ",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "קַלְבּ": {
+   "ar": "قلوب",
+   "tr": "קְלוּבּ",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "כִּיס": {
+   "ar": "اكياس",
+   "tr": "אַכְּיַאס",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "מֻדִיר": {
+   "ar": "مدرا",
+   "tr": "מֻדַרַא",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "מֻשְכִּלֵה": {
+   "ar": "مشاكل",
+   "tr": "מַשַאכֵּל",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "מֻהַנְדֵס": {
+   "ar": "مهندسين",
+   "tr": "מֻהַנְדְסִין",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "עֵין": {
+   "ar": "عيون",
+   "tr": "עְיוּן",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "דִינַאר": {
+   "ar": "دنانير",
+   "tr": "דַנַאנִיר",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "מַפְרַק": {
+   "ar": "مفارق",
+   "tr": "מַפַארֵק",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "וַקֵת": {
+   "ar": "اوقات",
+   "tr": "אַוְקַאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "מַרַّה": {
+   "ar": "مرّات",
+   "tr": "מַרַّאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "כַּעְכֵּה": {
+   "ar": "كعكات",
+   "tr": "כַּעְכַּאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "לַמְבַּה": {
+   "ar": "لمبات",
+   "tr": "לַמְבַּאת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "סִיגַארַה": {
+   "ar": "سجاير",
+   "tr": "סַגַאיֵר",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "כִּילוֹ": {
+   "ar": "كيلوات",
+   "tr": "כִּילוֹאַת",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "שֵיכֵּל": {
+   "ar": "شيكل",
+   "tr": "שֵיכֵּל",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "רַקַם": {
+   "ar": "ارقام",
+   "tr": "אַרְקַאם",
+   "status": "draft",
+   "source": "suggested"
+  },
+  "לַחְזַֿה": {
+   "ar": "لحظات",
+   "tr": "לַחַזַֿאת",
+   "status": "draft",
+   "source": "suggested"
+  }
+ }
+}

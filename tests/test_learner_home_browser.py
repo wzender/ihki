@@ -2943,3 +2943,30 @@ def test_a_section_s_videos_play_one_after_another_with_next(site):
     assert r["first"] == ["ראשון", False, "הסרטון הבא: שני"]
     assert r["second"] == ["שני", True]   # the next one, marked as watched
     assert r["last"] == ["שלישי", True]   # no "הבא" after the last
+
+
+WORD_LIST = """
+await sleep(1200);
+out.tab=document.querySelector('#nav [data-view="verbs"]').textContent;
+document.querySelector('#nav [data-view="verbs"]').click(); await sleep(200);
+const seg=()=>[...document.querySelectorAll("#vids .wt-seg button")];
+out.seg=seg().map(b=>b.textContent); out.defaultVerbs=!!document.querySelector(".vt-row,.vt-top");
+seg()[1].click(); await until(()=>document.querySelector("#vids .wl-word"));
+out.meta=document.querySelector("#vids .wl-meta").textContent;
+out.lessons=[...document.querySelectorAll("#vids .wl-lesson b")].map(b=>b.textContent).slice(0,2);
+const door=[...document.querySelectorAll("#vids .wl-word")].find(r=>r.textContent.includes("דלת"));
+out.door=door?door.textContent:"";
+const s=document.querySelector("#vids .wl-search"); s.value="דלת"; s.dispatchEvent(new Event("input")); await sleep(50);
+out.found=[...document.querySelectorAll("#vids .wl-word")].map(r=>r.querySelector(".wl-he").textContent);
+out.kept=localStorage.getItem("ihki.wordsMode");
+out.arabic=/[\\u0600-\\u06ff]/.test(document.getElementById("vids").textContent.replace(/[\\u0651]/g,""));
+"""
+
+
+def test_the_words_learnt_so_far_by_lesson_with_their_plurals(site):
+    r = site("boss@x.com", WORD_LIST)
+    assert r["tab"] == "מילים ופעלים" and r["seg"] == ["פעלים", "מילים", "המילון שלי"] and r["defaultVerbs"]
+    assert "מילים עד" in r["meta"] and r["lessons"] and "שיעור 1" in r["lessons"][0]
+    assert "בַּאבּ" in r["door"] and "רבים:" in r["door"] and "אַבְּוַאבּ" in r["door"]   # an approved plural
+    assert "דלת" in r["found"] and len(r["found"]) <= 3
+    assert r["kept"] == '"words"' and not r["arabic"]   # Hebrew letters only
