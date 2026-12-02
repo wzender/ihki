@@ -2863,7 +2863,7 @@ def test_feedback_that_does_not_come_says_so_and_can_be_asked_again(site):
 
 VAD_FIT = """
 await sleep(800);
-out.short=vadFor({tr:"מַרְחַבַּא כִּיף חַאלַכּ"});
+out.short=vadFor({tr:"מַרְחַבַּא כִּיף חַאלַכּ"}); out.four=vadFor({tr:"אַנַא אִסְמִי דַאנַה וְאִנְתֵ"});
 out.long=vadFor({tr:Array(20).fill("כַּלִמֵה").join(" ")});
 out.huge=vadFor({tr:Array(80).fill("כַּלִמֵה").join(" ")});
 """
@@ -2872,6 +2872,7 @@ out.huge=vadFor({tr:Array(80).fill("כַּלִמֵה").join(" ")});
 def test_a_long_sentence_gets_the_time_and_the_pauses_it_takes_to_say(site):
     r = site("dana@x.com", VAD_FIT)
     assert r["short"] == {"maxSpeech": 10000, "endSilence": 1000}   # as before
+    assert r["four"]["endSilence"] == 1300   # four words or more: a slow speaker's pause is not the end
     assert r["long"] == {"maxSpeech": 28000, "endSilence": 2000}   # 20 words: 28 s to say it, 2 s pauses between them
     assert r["huge"]["maxSpeech"] == 45000   # and never more than the server scores
 
@@ -3001,3 +3002,26 @@ def test_a_stage_b_student_finds_stage_a_words_in_the_dictionary(site):
     site.auth.layout = site.auth.layout + [CLASSES[4]]   # שלב ב, lessons 2.1-2.6, for gil
     r = site("gil@x.com", DICT_EARLIER)
     assert r["first"] and r["first"][0].startswith("סַיַ") and "שלב א" in r["first"][1]
+
+
+MANUAL_STOP = """
+await sleep(1500);
+out.label=[...document.querySelectorAll("#setDlg label")].map(l=>l.textContent).find(t=>t.includes("ידני"))||"";
+out.before=$("manualStopOn").checked;
+$("manualStopOn").checked=true; $("manualStopOn").onchange(); out.kept=localStorage.getItem("ihki.manualStop");
+let vadArgs=null; const realVad=window.startVad; startVad=(stream,onEnd,noSpeech,endSilence)=>{ vadArgs=[noSpeech,endSilence]; return {stop(){}}; };
+navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
+window.MediaRecorder=function(){ this.state="inactive"; this.mimeType="audio/webm"; this.start=()=>{ this.state="recording"; setTimeout(()=>this.onstart&&this.onstart(),0); }; this.stop=()=>{ this.state="inactive"; }; };
+MediaRecorder.isTypeSupported=()=>true;
+const p=PHRASES.find(p=>p.listed!==false&&CATS.some(c=>c.id===p.cat&&!c.story&&!c.learn&&!c.match&&!c.write&&!c.text));
+pickCat(p.cat); await sleep(300);
+$("mic").click(); await sleep(300);
+out.vad=vadArgs; out.status=$("status").textContent;
+"""
+
+
+def test_a_manual_stop_lets_only_a_tap_end_the_recording(site):
+    r = site("dana@x.com", MANUAL_STOP)
+    assert "סיום הקלטה ידני" in r["label"] and r["before"] is False and r["kept"] == "true"
+    assert r["vad"] and r["vad"][1] >= 1e9   # no silence ends it
+    assert "לחצו על המיקרופון כשתסיימו" in r["status"]

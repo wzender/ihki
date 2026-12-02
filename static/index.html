@@ -2636,6 +2636,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <label>מהירות<select id="speed"><option value="0.8">x0.8</option><option value="1">x1</option><option value="1.5">x1.5</option></select></label>
     <label>הקראת המשפט בעברית<input type="checkbox" id="readHe"></label>
     <label>מעבר אוטומטי למשפט הבא<input type="checkbox" id="autoNextOn"></label>
+    <label>סיום הקלטה ידני (לחיצה על המיקרופון)<input type="checkbox" id="manualStopOn"></label>
   </div>
   <a class="sethelp" href="/static/guide.html#settings">מה עושה כל הגדרה?</a>
 </dialog>
@@ -2863,7 +2864,7 @@ const store={get(k,d){try{const v=localStorage.getItem(k); if(!v) return d; cons
    "איפוס ההגדרות השמורות" clears when a screen of ניהול fails. */
 const UI_KEYS=["ihki.mmode","ihki.activityRange","ihki.labMode","ihki.labSave","ihki.mstudentClass","ihki.copen","ihki.coursePreview",
   "ihki.class","ihki.cat","ihki.tutorHears","ihki.skin","ihki.speed","ihki.readHe","ihki.arOnly","ihki.showDone","ihki.subs",
-  "ihki.silent","ihki.autoNext","ihki.fbAway","ihki.tutorAutoplay"];
+  "ihki.silent","ihki.autoNext","ihki.manualStop","ihki.fbAway","ihki.tutorAutoplay"];
 function resetUiSettings(){ for(const k of UI_KEYS){ try{ localStorage.removeItem(k); }catch{} } location.reload(); }
 let driving=false;
 /* LESSONS and CATS are the student's: the lessons of their classes (all of them for a teacher, or before the first class) */
@@ -6967,7 +6968,7 @@ const VAD={frame:50, startFrames:3, endSilence:1000, endSilenceTranslate:2500, n
 function vadFor(p){
   const words=String(p&&(p.tr||(p.variants&&p.variants[0]&&p.variants[0][0]))||"").split(/\s+/).filter(Boolean).length;
   return {maxSpeech:Math.min(45000,Math.max(VAD.maxSpeech,words*1200+4000)),
-          endSilence:words>=12?2000:words>=7?1500:VAD.endSilence};
+          endSilence:words>=12?2000:words>=7?1500:words>=4?1300:VAD.endSilence};
 }
 function startVad(stream, onEnd, noSpeech, endSilence=VAD.endSilence){
   const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return null;   // no Web Audio: manual stop only
@@ -7043,9 +7044,12 @@ async function startRec(auto){   // auto: started by the page for the sentence o
     lastPhone=null; $("phoneBtn").disabled=true;
     mic.classList.add("live"); $("result").hidden=true;
     const noSpeech=auto?VAD.noSpeechAuto:VAD.noSpeech, fit=vadFor(cur);
-    stopTimer=setTimeout(()=>rec.state==="recording"&&rec.stop(),noSpeech+fit.maxSpeech);
-    vad=startVad(stream, spoke=>{ heardSpeech=spoke; if(rec.state==="recording") rec.stop(); }, noSpeech, Math.max(fit.endSilence,translating?VAD.endSilenceTranslate:0));
-    $("status").textContent=vad?"מקליט… דברו, ההקלטה תיעצר לבד (או לחצו לסיום)":"מקליט… לחצו שוב לסיום";
+    // a manual stop (the settings): no silence ends it, only a tap (or the sentence's longest time)
+    const manual=$("manualStopOn").checked;
+    const longest=manual?Math.min(65000,noSpeech+fit.maxSpeech+15000):noSpeech+fit.maxSpeech;   // (the server scores 70 s at most)
+    stopTimer=setTimeout(()=>rec.state==="recording"&&rec.stop(),longest);
+    vad=startVad(stream, spoke=>{ heardSpeech=spoke; if(rec.state==="recording") rec.stop(); }, manual?longest:noSpeech, manual?1e9:Math.max(fit.endSilence,translating?VAD.endSilenceTranslate:0));
+    $("status").textContent=manual?"מקליט… דברו, ולחצו על המיקרופון כשתסיימו":vad?"מקליט… דברו, ההקלטה תיעצר לבד (או לחצו לסיום)":"מקליט… לחצו שוב לסיום";
   };
   rec.onstop=async()=>{
     clearTimeout(stopTimer); if(vad){ vad.stop(); vad=null; }
@@ -7263,6 +7267,8 @@ $("readHe").onchange=()=>{
   if(!(rec&&rec.state==="recording")) promptRead=readPrompt();
 };
 $("autoNextOn").checked=store.get("ihki.autoNext",true);
+$("manualStopOn").checked=store.get("ihki.manualStop",false);
+$("manualStopOn").onchange=()=>store.set("ihki.manualStop",$("manualStopOn").checked);
 $("autoNextOn").onchange=()=>{ store.set("ihki.autoNext",$("autoNextOn").checked); if(!$("autoNextOn").checked) cancelAutoNext(); };
 // Speed of the Arabic answer. The provider has no speed setting: the browser plays the same audio slower or faster, at the same pitch.
 $("speed").value=String(store.get("ihki.speed",1)); if(!$("speed").value) $("speed").value="1";
