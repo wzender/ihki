@@ -3025,3 +3025,29 @@ def test_a_manual_stop_lets_only_a_tap_end_the_recording(site):
     assert "סיום הקלטה ידני" in r["label"] and r["before"] is False and r["kept"] == "true"
     assert r["vad"] and r["vad"][1] >= 1e9   # no silence ends it
     assert "לחצו על המיקרופון כשתסיימו" in r["status"]
+
+
+HOLD_TO_TALK = """
+await sleep(1500);
+let ended=null; startVad=(stream,onEnd)=>{ ended=onEnd; return {stop(){}}; };
+navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
+let stops=0;
+window.MediaRecorder=function(){ this.state="inactive"; this.mimeType="audio/webm"; this.start=()=>{ this.state="recording"; setTimeout(()=>this.onstart&&this.onstart(),0); };
+  this.stop=()=>{ stops++; this.state="inactive"; }; };
+MediaRecorder.isTypeSupported=()=>true;
+const p=PHRASES.find(p=>p.listed!==false&&CATS.some(c=>c.id===p.cat&&!c.story&&!c.learn&&!c.match&&!c.write&&!c.text));
+pickCat(p.cat); await sleep(300);
+const m=$("mic"), down=()=>m.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0})), up=()=>m.dispatchEvent(new PointerEvent("pointerup",{bubbles:true}));
+down(); await until(()=>rec&&rec.state==="recording"&&ended,4000);   // held: it records
+out.recording=rec&&rec.state==="recording"; out.hold=m.classList.contains("hold"); out.status=$("status").textContent;
+ended(true); await sleep(50); out.afterSilence=rec.state==="recording";   // silence does not end it while held
+await sleep(400); up(); m.click(); await sleep(50);
+out.released=rec.state; out.stops=stops; out.holdAfter=m.classList.contains("hold");
+"""
+
+
+def test_holding_the_microphone_records_until_it_is_let_go(site):
+    r = site("dana@x.com", HOLD_TO_TALK)
+    assert r["recording"] and r["hold"] and "עזבו כדי לסיים" in r["status"]
+    assert r["afterSilence"] is True   # a pause while held is not the end
+    assert r["released"] == "inactive" and r["stops"] == 1 and not r["holdAfter"]   # let go: it ends, once (the click after it is not a tap)

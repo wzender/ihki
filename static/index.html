@@ -970,6 +970,9 @@ html.a11y-contrast{--e-a:#d8b4ff;--e-t:#8fd0ff;--e-y:#70ff9b;--e-n:#ffb45b;--e-s
    (outlined; the translation is checked). Each carries its language's letter and a line under it saying what it does. */
 .mic-zone:not(.two) :is(#heBtn,.miclab){display:none}
 .mic-zone.two{display:grid;grid-template-columns:repeat(2,minmax(0,132px));justify-content:center;justify-items:center;column-gap:20px}
+#mic{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+#mic.hold{transform:scale(1.12);transition:transform .15s}
+@media (prefers-reduced-motion:reduce){#mic.hold{transform:none}}
 .mic-zone.two #mic{grid-area:1/1} .mic-zone.two #arLab{grid-area:2/1} .mic-zone.two #heBtn{grid-area:1/2} .mic-zone.two #heLab{grid-area:2/2}
 .mic-zone.two :is(.status,#quietBtn){grid-column:1/-1}
 .mic.he{background:var(--surface);color:var(--olive);box-shadow:inset 0 0 0 2px var(--olive)}
@@ -7021,7 +7024,33 @@ if(!navigator.mediaDevices||!window.MediaRecorder){
   const w=$("envWarn"); w.textContent="הדפדפן הזה לא תומך בהקלטה. השתמשו ב־Chrome, Edge, Firefox או Safari עדכניים, בכתובת https."; w.hidden=false; mic.disabled=true;
 }
 
-mic.onclick=()=>{ stopListen(); heStop(); if(quiz&&quiz.over){ quizOff(); drawStory(); } startRec(false); };
+mic.onclick=()=>{ if(holdSkipClick){ holdSkipClick=false; return; } stopListen(); heStop(); if(quiz&&quiz.over){ quizOff(); drawStory(); } startRec(false); };
+/* Press and hold, as a WhatsApp voice message: while the finger is on the microphone no silence ends the recording, and
+   letting go ends it. A short tap works as before. A hold may also begin in the middle of a recording that a tap started. */
+let holding=false, holdTimer=0, holdSkipClick=false, holdStopWhenReady=false, recStartedAt=0;
+const HOLD_MS=400, HOLD_SHORTEST=500;
+mic.addEventListener("contextmenu",e=>e.preventDefault());
+mic.addEventListener("pointerdown",e=>{
+  if(e.button>0||mic.disabled) return;
+  clearTimeout(holdTimer);
+  holdTimer=setTimeout(()=>{
+    holding=true; holdSkipClick=true; mic.classList.add("hold"); $("status").textContent="מקליט… עזבו כדי לסיים";
+    if(!(rec&&rec.state==="recording")&&!starting){ stopListen(); heStop(); if(quiz&&quiz.over){ quizOff(); drawStory(); } startRec(false); }
+  },HOLD_MS);
+});
+const holdEnd=()=>{
+  clearTimeout(holdTimer);
+  if(!holding) return;
+  holding=false; mic.classList.remove("hold"); setTimeout(()=>{ holdSkipClick=false; },400);   // the click that follows the release is not a tap
+  if(starting){ holdStopWhenReady=true; return; }   // let go while the microphone was still opening
+  holdRelease();
+};
+function holdRelease(){
+  if(!(rec&&rec.state==="recording")) return;
+  if(Date.now()-recStartedAt<HOLD_SHORTEST){ recCancel=true; recRestart=false; rec.stop(); $("status").textContent="החזיקו את המיקרופון בזמן שאתם מדברים"; return; }
+  rec.stop();
+}
+for(const ev of ["pointerup","pointercancel","pointerleave"]) mic.addEventListener(ev,holdEnd);
 async function startRec(auto){   // auto: started by the page for the sentence on screen, not by a press
   unlockPlayback();   // a manual tap unlocks the cue before getUserMedia's asynchronous permission flow
   hePending=null; if(heAudio) heAudio.pause();   // never record the prompt being read out
@@ -7048,8 +7077,10 @@ async function startRec(auto){   // auto: started by the page for the sentence o
     const manual=$("manualStopOn").checked;
     const longest=manual?Math.min(65000,noSpeech+fit.maxSpeech+15000):noSpeech+fit.maxSpeech;   // (the server scores 70 s at most)
     stopTimer=setTimeout(()=>rec.state==="recording"&&rec.stop(),longest);
-    vad=startVad(stream, spoke=>{ heardSpeech=spoke; if(rec.state==="recording") rec.stop(); }, manual?longest:noSpeech, manual?1e9:Math.max(fit.endSilence,translating?VAD.endSilenceTranslate:0));
-    $("status").textContent=manual?"מקליט… דברו, ולחצו על המיקרופון כשתסיימו":vad?"מקליט… דברו, ההקלטה תיעצר לבד (או לחצו לסיום)":"מקליט… לחצו שוב לסיום";
+    recStartedAt=Date.now();
+    if(holdStopWhenReady){ holdStopWhenReady=false; setTimeout(holdRelease,0); }
+    vad=startVad(stream, spoke=>{ if(holding) return; heardSpeech=spoke; if(rec.state==="recording") rec.stop(); }, manual?longest:noSpeech, manual?1e9:Math.max(fit.endSilence,translating?VAD.endSilenceTranslate:0));
+    $("status").textContent=holding?"מקליט… עזבו כדי לסיים":manual?"מקליט… דברו, ולחצו על המיקרופון כשתסיימו":vad?"מקליט… דברו, ההקלטה תיעצר לבד (או לחצו לסיום)":"מקליט… לחצו שוב לסיום";
   };
   rec.onstop=async()=>{
     clearTimeout(stopTimer); if(vad){ vad.stop(); vad=null; }
