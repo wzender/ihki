@@ -73,7 +73,7 @@ class PageAuth(AppAuth):
 
 def fake_supabase(email, news=False):
     session = {"access_token": email.split("@")[0], "user": {"id": f"id-{email}", "email": email}}
-    seen = "" if news else """localStorage.setItem("ihki.news",'"feedback-push"');"""   # the one-time "what is new" window: only where a test asks for it
+    seen = "" if news else """localStorage.setItem("ihki.news",'"words-2026-12"');"""   # the one-time "what is new" window: only where a test asks for it
     return f"""<script>
 {seen}
 window.__testSession={json.dumps(session)};
@@ -1123,8 +1123,8 @@ NEWS_ONCE = """
 const asked=[]; window.pushAsk=async(key,where)=>{ asked.push(where); return {}; };
 await until(()=>open("newsDlg"),6000);
 const txt=id=>document.getElementById(id).textContent.trim(), hid=id=>document.getElementById(id).hidden;
-out.title=txt("newsTitle"); out.items=[hid("newsPush"),hid("newsFb")]; out.push=txt("newsPushText"); out.why=!hid("newsPushWhy")&&txt("newsPushWhy");
-out.fb=document.querySelector("#newsFb p").textContent; out.yes=!hid("newsPushYes")&&txt("newsPushYes");
+out.title=txt("newsTitle"); out.items=[hid("newsPush"),hid("newsNew")]; out.news=[...document.querySelectorAll("#newsNew li")].map(li=>li.textContent); out.push=txt("newsPushText"); out.why=!hid("newsPushWhy")&&txt("newsPushWhy");
+out.yes=!hid("newsPushYes")&&txt("newsPushYes");
 out.fitsScreen=document.getElementById("newsDlg").getBoundingClientRect().bottom<=innerHeight;
 document.getElementById("newsPushYes").click(); await sleep(300);
 out.asked=asked; out.state=txt("newsPushState"); out.yesGone=hid("newsPushYes"); out.bellGone=hid("pushBarBtn");
@@ -1145,7 +1145,7 @@ const note=document.querySelector("#today .ps-note"), range=document.createRange
 out.bell={text:bell.textContent.trim(), onScreen:r.width>0&&r.top>=0&&r.bottom<=innerHeight, beside:r.right<=fb.left||r.left>=fb.right,
   clear:words.left>=Math.max(r.right,fb.right)||words.right<=Math.min(r.left,fb.left)};
 bell.click(); await until(()=>open("newsDlg"),3000);
-out.title=document.getElementById("newsTitle").textContent; out.fbHidden=document.getElementById("newsFb").hidden; out.yes=!document.getElementById("newsPushYes").hidden;
+out.title=document.getElementById("newsTitle").textContent; out.fbHidden=document.getElementById("newsNew").hidden; out.yes=!document.getElementById("newsPushYes").hidden;
 """
 
 
@@ -1153,12 +1153,12 @@ def test_what_is_new_comes_up_once_and_turns_the_notifications_on(site):
     site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
     r = site("dana@x.com", NEWS_ONCE, news=True)
     assert r["title"] == "חדש באפליקציה ✨" and r["items"] == [False, False] and r["fitsScreen"]
-    assert "סרטון יומי" in r["push"] and "8:00" in r["push"] and "חשוב" in r["why"] and "משוב" not in r["push"]
-    assert "ראש המסך" in r["fb"] and r["yes"] == "🔔 הפעלת התראות"
+    assert "סרטון יומי" in r["push"] and "8:00" in r["push"] and not r["why"] and "משוב" not in r["push"]
+    assert len(r["news"]) == 4 and "המילון שלי" in r["news"][1] and r["yes"] == "🔔 הפעלת התראות"
     assert r["asked"] == ["news"] and "פעילות" in r["state"] and r["yesGone"] and r["bellGone"]
-    assert r["closed"] and r["kept"] == '"feedback-push"'
+    assert r["closed"] and r["kept"] == '"words-2026-12"'
     again = site("dana@x.com", NEWS_AGAIN, news=True)   # the same device, the next visit
-    assert again["again"] is False and again["kept"] == '"feedback-push"'
+    assert again["again"] is False and again["kept"] == '"words-2026-12"'
 
 
 def test_the_paths_bell_opens_the_notifications_alone(site):

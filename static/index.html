@@ -96,6 +96,8 @@ body.home:not([data-view]) #feedbackBtn{display:none}
 .news-item>span{flex:none;font-size:30px;line-height:1}.news-item>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .news-item b{font:700 17px/1.25 var(--f-body)}.news-item p{margin:0;font-size:14.5px;line-height:1.45}.news-item p.why{font-weight:600;color:var(--olive)}
 .news-item .news-state{font-weight:700;color:var(--olive)}.news-item .news-state:empty{display:none}
+.news-list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:9px}.news-list[hidden]{display:none}
+.news-list li{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.4}.news-list li>span:first-child{flex:none;font-size:20px;line-height:1.2}
 #newsDlg .row{justify-content:center}
 @media (max-width:420px){.fb-more{display:none}body:not(.home) #feedbackBtn{width:34px;padding:0;justify-content:center}body:not(.home) #feedbackBtn .fb-word{display:none}}   /* a phone: the lesson's name keeps its room */
 .helprow{display:flex;gap:8px;align-items:center}.help.pill{width:auto;height:34px;border-radius:999px;padding:0 14px;display:flex;gap:6px;font:700 15px/1 var(--f-body)}.help.pill b{font-size:16px}
@@ -2471,16 +2473,18 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
 </dialog>
 <dialog id="newsDlg" aria-labelledby="newsTitle">
   <h2 id="newsTitle">חדש באפליקציה ✨</h2>
+  <ul class="news-list" id="newsNew">
+    <li><span aria-hidden="true">📖</span><span><b>מילים ופעלים:</b> כל המילים שלמדתם לפי שיעור, עם השמעה וצורת הרבים</span></li>
+    <li><span aria-hidden="true">🔍</span><span><b>המילון שלי:</b> חיפוש מילה בעברית או בתעתיק</span></li>
+    <li><span aria-hidden="true">🎙️</span><span><b>לחיצה ארוכה על המיקרופון</b> מקליטה עד שעוזבים, וזמן ההקלטה מותאם לאורך המשפט</span></li>
+    <li><span aria-hidden="true">▶️</span><span><b>„הבא”</b> בחלון הסרטון עובר לסרטון הבא בפרק</span></li>
+  </ul>
   <div class="news-item" id="newsPush"><span aria-hidden="true">🔔</span><div>
     <b>אל תפספסו את הסרטון היומי</b>
     <p id="newsPushText"></p>
     <p class="why" id="newsPushWhy">כמה דקות של ערבית כל יום הן מה שמקדם בשפה, ובלי תזכורת קל מאוד לשכוח יום. לכן חשוב לנו שתפעילו את ההתראות.</p>
     <button class="btn primary" type="button" id="newsPushYes">🔔 הפעלת התראות</button>
     <p class="news-state" id="newsPushState" aria-live="polite"></p>
-  </div></div>
-  <div class="news-item" id="newsFb"><span aria-hidden="true">💬</span><div>
-    <b>כפתור חדש: משוב והצעות</b>
-    <p>משהו לא עובד? ציון שנראה לא נכון? יש רעיון? כמה מילים מספיקות, וזה מגיע ישר למורים ולמפתחים. הכפתור נמצא בראש המסך, ובמסלול בסרגל ההתקדמות.</p>
   </div></div>
   <div class="row"><button class="btn" type="button" id="newsClose">הבנתי, תודה</button></div>
 </dialog>
@@ -3367,7 +3371,7 @@ async function openNotify(classes){
 /* What is new, once per device (NEWS names the edition: a new name shows the window again): the notifications and the
    feedback button. The path's bell opens the same window with the notifications alone, for as long as this device has
    not turned them on. `where` is the offer's place in the funnel: "news" (the window on entering) or "path" (the bell). */
-const NEWS="feedback-push";
+const NEWS="words-2026-12";   // a new value shows the window once more to everyone
 function pushBell(show){ $("pushBarBtn").hidden=!show; }
 async function initPushBell(){
   if(!AUTH_URL) return;
@@ -3381,8 +3385,9 @@ async function openNews(where){
   if(document.querySelector("dialog[open]")) return false;
   const can=ios||!!(st&&st.key);   // a browser without notifications, or a server that sends none: the feedback button alone
   if(where==="path"&&!can) return false;
-  $("newsTitle").textContent=where==="path"?"התראות מהאפליקציה":"חדש באפליקציה ✨"; $("newsFb").hidden=where==="path";
-  item.hidden=!can; yes.hidden=true; yes.disabled=false; why.hidden=false; state.textContent="";
+  $("newsTitle").textContent=where==="path"?"התראות מהאפליקציה":"חדש באפליקציה ✨"; $("newsNew").hidden=where==="path";
+  item.hidden=!can||(where==="news"&&!!st?.sub);   // in what is new, the notifications only while they are off
+  yes.hidden=true; yes.disabled=false; why.hidden=where==="news"; state.textContent="";   // what is new stays a few lines
   if(ios){ text.innerHTML="בכל בוקר שיש סרטון יומי חדש נשלחת התראה לטלפון. באייפון היא מגיעה רק מהאפליקציה שעל מסך הבית:<br>לחצו על <b>שיתוף</b> ⬆️ ← <b>„הוספה למסך הבית”</b>, ופתחו את האפליקציה משם."; pushSeen("ios",where); }
   else if(can){
     text.textContent=`בכל בוקר שיש סרטון יומי חדש תגיע התראה לטלפון בשעה ${st.hour}:00, גם כשהאפליקציה סגורה`+(st.streakHour==null?".":`, ובערב (${st.streakHour}:00) תזכורת אם הרצף עוד לא נשמר היום.`);
