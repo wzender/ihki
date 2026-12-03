@@ -184,6 +184,14 @@ def tier_of(roles) -> str:
     return "admin" if roles & {"admin", "developer"} else "student"
 
 
+def library_only(c: dict) -> bool:
+    """A class that opens library sections only (ערבית בלי פחד, for those who bought that course): it names no lessons
+    and chose its sections. (A class saved before classes had lessons names none either, and studies every lesson: it
+    has no sections of its own, as no class could be saved without lessons since sections came.)"""
+    sections = c.get("library_sections")
+    return not c.get("lessons") and isinstance(sections, list) and bool(sections) and c.get("subject") != "math"
+
+
 def class_sections(c: dict) -> list[str]:
     """The library sections a class opens to its students (ids from library.SECTIONS; a section covers its own).
     A class saved before classes had sections opens the sections of the levels it studies (what the library held then,

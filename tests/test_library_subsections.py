@@ -306,3 +306,92 @@ def test_a_main_section_added_later_is_opened_to_a_class_as_a_built_in_one():
     assert row["library_sections"] == ["d1", new_id]
     from app.access import class_library
     assert new_id in class_library(row)   # its students see it
+
+
+class LibraryOnlyAuth(Auth):
+    """Auth whose classes keep the library sections they open, as SupabaseAuth.save_class does."""
+
+    def save_class(self, class_id, name, emails, nicknames, lessons, homeworks=(), dailies=None, subject="",
+                   teachers=None, library_sections=None, meetings=None):
+        super().save_class(class_id, name, emails, nicknames, lessons, homeworks, dailies, subject, teachers)
+        if library_sections is not None:
+            row = self.class_rows[-1] if class_id is None else next(r for r in self.class_rows if r["id"] == class_id)
+            row["library_sections"] = list(library_sections)
+
+
+ADMIN = {"id": "admin-1", "email": "admin@example.com", "roles": ["admin"], "subject": "ערבית",
+         "permissions": ["management.access", "mcp.use"]}
+
+
+def added_root(auth, name="ערבית בלי פחד", section_id="nofear"):
+    call(connector(auth, actor=MANAGER)[0], "list_library_sections")   # the built-in sections are seeded
+    auth.table.append({"id": section_id, "parent_id": None, "name": name, "ord": 99, "level": "", "holds_videos": True})
+    library.refresh(auth, fresh=True)
+    return section_id
+
+
+def test_a_class_of_one_library_section_only_has_no_level_and_no_lesson(monkeypatch):
+    """ערבית בלי פחד: a class for those who bought that course opens its section alone, without a level or lessons."""
+    auth = LibraryOnlyAuth()
+    auth.class_rows = []
+    nofear = added_root(auth)
+    server, _ = connector(auth, actor=ADMIN)
+    refused = call(server, "prepare_class_change", {"operation": "create_class", "name": "בלי פחד"})
+    assert refused["ok"] is False and "מדור" in refused["error"]   # neither a level nor a section: still refused
+    sub = call(server, "prepare_class_change", {"operation": "create_class", "name": "בלי פחד",
+                                                "library_sections": ["מערכת דיגיטלית · שלב א · שיעור 1"]})
+    assert sub["ok"] is False
+    prepared = call(server, "prepare_class_change", {"operation": "create_class", "name": "בלי פחד",
+                                                     "students": [{"email": "student@example.com"}],
+                                                     "library_sections": ["ערבית בלי פחד"]})
+    assert prepared["ok"], prepared
+    assert prepared["selected_collections"] == [] and prepared["library_sections"] == [nofear]
+    assert prepared["library_sections_names"] == ["ערבית בלי פחד"] and auth.class_rows == []
+    published = call(server, "publish_class_change", {"approval_id": prepared["approval_id"]})
+    assert published["ok"], published
+    row = auth.class_rows[0]
+    assert row["lessons"] == [] and row["library_sections"] == [nofear]
+
+    from app.access import class_library, library_only
+    from app.main import lessons_of
+    assert library_only(row) and lessons_of(row) == [] and nofear in class_library(row)
+    legacy = {"name": "ישנה", "lessons": [], "subject": "ערבית"}   # saved before lessons: still every lesson
+    assert not library_only(legacy) and lessons_of(legacy)
+
+    from app import teacher_operations
+    base = {"name": "ב", "emails": ["student@example.com"], "lessons": []}
+    assert teacher_operations._normalized_row(base | {"library_sections": [nofear]})["lessons"] == []
+    with pytest.raises(teacher_operations.TeacherOperationError):
+        teacher_operations._normalized_row(base | {"library_sections": []})
+
+    async def steps(client):
+        return (await client.get("/api/me", headers=STUDENT)).json(), (await client.get("/api/library", headers=STUDENT)).json()
+
+    me, seen = run(auth, steps, monkeypatch)
+    mine = me["classes"][0]
+    assert mine["library_only"] is True and mine["lessons"] == [] and not mine["levels"] and mine["level"] is None
+    assert nofear in seen["visible"] and "d1" not in seen["visible"]
+
+
+def test_the_panel_saves_a_class_of_a_library_section_only(monkeypatch):
+    class ArabicManager(LibraryOnlyAuth):
+        def access_for(self, user_id, fresh=False):
+            return {"roles": ["admin"], "entitlements": [], "subject": "ערבית"} if user_id == "teacher-1" else None
+
+    auth = ArabicManager()
+    nofear = added_root(auth)
+
+    async def steps(client):
+        out = {}
+        for key, body in [("none", {"name": "בלי פחד", "emails": "", "lessons": []}),
+                          ("sections", {"name": "בלי פחד", "emails": "student@example.com", "lessons": [],
+                                        "library_sections": [nofear]})]:
+            r = await client.post("/api/classes", json=body, headers=TEACHER)
+            out[key] = (r.status_code, r.json())
+        return out
+
+    out = run(auth, steps, monkeypatch)
+    assert out["none"][0] == 400 and "מדור" in out["none"][1]["detail"]
+    assert out["sections"][0] == 200, out["sections"]
+    row = auth.class_rows[-1]
+    assert row["lessons"] == [] and row["library_sections"] == [nofear]

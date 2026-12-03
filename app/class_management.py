@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any
 
+from . import library
 from .access import has_permission
 from .auth import AuthUnavailable, ClassConflict, SupabaseAuth
 
@@ -49,7 +50,7 @@ def available_collections(actor: dict, collections: list[dict[str, Any]]) -> lis
 def _select_collections(actor: dict, subject: str, collection_ids: list[str] | None,
                         collections: list[dict[str, Any]]) -> tuple[list[dict[str, str]], list[str]]:
     if not isinstance(collection_ids, list) or not collection_ids:
-        raise ClassManagementError("יש לבחור לפחות שלב או אוסף תוכן אחד")
+        raise ClassManagementError("יש לבחור לפחות שלב או אוסף תוכן אחד, או מדור בספרייה הדיגיטלית (library_sections)")
     if any(not isinstance(item, str) or not item.strip() for item in collection_ids):
         raise ClassManagementError("מזהה שלב או אוסף תוכן אינו תקין")
     normalized = [item.strip() for item in collection_ids]
@@ -68,6 +69,24 @@ def _select_collections(actor: dict, subject: str, collection_ids: list[str] | N
     selected = [{"id": collection_id, "name": str(allowed[collection_id]["name"])}
                 for collection_id in normalized]
     return selected, content_ids
+
+
+def library_only_sections(value: object) -> list[str]:
+    """The library sections a class of sections only opens (ids or Hebrew names; main sections, as a sub-section opens
+    with its parent), each once. Empty when none were given."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
+        raise ClassManagementError("מדורי הספרייה אינם תקינים")
+    try:
+        ids = [library.resolve_node(item.strip()) for item in value]
+    except library.LibraryError as exc:
+        raise ClassManagementError(str(exc)) from exc
+    sub = [item for item in ids if item not in library.SEED_IDS and library.tree().nodes[item]["parent"]]
+    if sub:
+        raise ClassManagementError("תת-מדור נפתח עם המדור שהוא נמצא בו. בחרו את המדור הראשי: "
+                                   + ", ".join(library.label(library.tree().nodes[item]["parent"]) for item in sub))
+    return list(dict.fromkeys(ids))
 
 
 def normalize_class_name(value: object) -> str:
@@ -212,7 +231,8 @@ def prepare(auth: SupabaseAuth, actor: dict, operation: str, *, class_id: int | 
             name: str = "", subject: str = "", email: str = "", nickname: str = "",
             students: list[dict[str, str]] | None = None,
             initial_lessons: dict[str, str], collection_ids: list[str] | None = None,
-            collections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+            collections: list[dict[str, Any]] | None = None,
+            library_sections: list[str] | None = None) -> dict[str, Any]:
     if operation not in OPERATIONS:
         raise ClassManagementError("פעולת הכיתה אינה מותרת")
     if not has_permission(actor, "management.access"):
@@ -223,7 +243,11 @@ def prepare(auth: SupabaseAuth, actor: dict, operation: str, *, class_id: int | 
         clean_subject = own_subject if "developer" not in actor.get("roles", ()) else " ".join(subject.split())
         if clean_subject not in initial_lessons:
             raise ClassManagementError("יש לבחור מקצוע נתמך לכיתה")
-        selected, content_ids = _select_collections(actor, clean_subject, collection_ids, collections or [])
+        sections = library_only_sections(library_sections)
+        if sections and not collection_ids:   # a class of library sections only (ערבית בלי פחד): no level, no lesson
+            selected, content_ids = [], []
+        else:
+            selected, content_ids = _select_collections(actor, clean_subject, collection_ids, collections or [])
         _unique(visible_classes(auth, actor, fresh=True), clean_name)
         emails, nicknames = [], {}
         for student in students or []:
@@ -238,6 +262,8 @@ def prepare(auth: SupabaseAuth, actor: dict, operation: str, *, class_id: int | 
         return {"operation": operation, "name": clean_name, "subject": clean_subject,
                 "emails": sorted(emails), "nicknames": nicknames,
                 "selected_collections": selected, "content_ids": content_ids,
+                **({"library_sections": sections,
+                    "library_sections_names": [library.label(item) for item in sections]} if sections else {}),
                 "assignment_behavior": "snapshot_current_content"}
 
     row = _find(auth, actor, class_id)
@@ -286,18 +312,25 @@ def apply(auth: SupabaseAuth, actor: dict, plan: dict, *, initial_lessons: dict[
             own_subject = str(actor.get("subject") or "").strip()
             if subject not in initial_lessons or ("developer" not in actor.get("roles", ()) and subject != own_subject):
                 raise ClassManagementError("אין הרשאה למקצוע של הכיתה")
-            selected, content_ids = _select_collections(
-                actor, subject, [item.get("id") for item in plan.get("selected_collections") or []],
-                collections or [])
+            sections = library_only_sections(plan.get("library_sections"))
+            chosen = [item.get("id") for item in plan.get("selected_collections") or []]
+            if sections and not chosen:
+                selected, content_ids = [], []
+            else:
+                selected, content_ids = _select_collections(actor, subject, chosen, collections or [])
             if content_ids != plan.get("content_ids") or selected != plan.get("selected_collections"):
                 raise ClassManagementError("אוספי התוכן השתנו מאז ההכנה. הכינו את הפעולה מחדש")
             _unique(visible_classes(auth, actor, fresh=True), name)
-            auth.save_class(None, name, list(plan.get("emails") or []), dict(plan.get("nicknames") or {}),
-                            content_ids, [], None, subject)
+            args = (None, name, list(plan.get("emails") or []), dict(plan.get("nicknames") or {}), content_ids, [], None, subject)
+            if sections:
+                auth.save_class(*args, library_sections=sections)
+            else:
+                auth.save_class(*args)
             created = next((row for row in visible_classes(auth, actor, fresh=True)
                             if " ".join(row.get("name", "").split()).casefold() == name.casefold()), None)
             return {"operation": operation, "class_id": created.get("id") if created else None,
                     "class_name": name, "subject": subject, "selected_collections": selected,
+                    **({"library_sections": sections} if sections else {}),
                     "content_assignment": "complete"}
 
         row = _find(auth, actor, plan.get("class_id"))

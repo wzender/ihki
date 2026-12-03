@@ -86,7 +86,7 @@ from . import user_lookup
 from . import library as video_library
 from . import teacher_operations
 from .access import (CREATE_FEATURE_ACCESS, ENTITLEMENTS, FEATURES, MIGRATE_ACCESS_OVERRIDES, TIER_NAMES, effective_features, feature_table, TIERS, AccessChangeError, account_rows, change_tier, clean_overrides, what_opens,
-                     class_sections, has_permission, resolve_access)
+                     class_sections, has_permission, library_only, resolve_access)
 from .class_management import (ClassManagementError, normalize_class_name, normalize_meetings, parse_roster,
                                visible_classes)
 from .error_telemetry import record_failure
@@ -358,7 +358,7 @@ def is_math(c: dict) -> bool:
 def lessons_of(c: dict) -> list[str]:
     """A class's Arabic lessons in the course's order; a class saved before classes had lessons has every one.
     A math class has none: its `lessons` column holds the math units it studies (see `units_of`)."""
-    if is_math(c):
+    if is_math(c) or library_only(c):   # a class of library sections only studies no lesson
         return []
     return [l for l in ALL_LESSONS if l in c["lessons"]] or ALL_LESSONS
 
@@ -1044,6 +1044,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             return {"id": c.get("id"), "name": c["name"],
                     "lessons": class_lessons(c) if is_math(c) else with_levels(class_lessons(c), who),
                     **homework_of(c, topics()), "dailies": dailies_of(c, rows), "level": class_level(c), "levels": named_levels(c),
+                    **({"library_only": True} if library_only(c) else {}),
                     **({"subject": s} if (s := subject_code(c.get("subject"))) else {})}
         # a teacher's "view as a student": every class as its students get it (no account's level exceptions, no
         # current lesson: the teacher's choice in the preview stays on their device)
@@ -1553,7 +1554,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
     lesson_levels = {l["id"]: l.get("level") for l in LESSONS}
 
     def class_levels(c: dict) -> set[str]:   # a class saved before classes had lessons studies all of them
-        if is_math(c):
+        if is_math(c) or library_only(c):
             return set()
         return {lesson_levels[l] for l in (lessons_of(c) or lesson_levels) if lesson_levels.get(l)}
 
@@ -2759,8 +2760,12 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         math = subject_code(subject) == "math"   # a math class studies units of the math path, and has no homework or daily videos yet
         known = [u["id"] for u in algebra9()["units"]] if math else ALL_LESSONS
         lessons = body.get("lessons")
-        if not isinstance(lessons, list) or not lessons or not set(map(str, lessons)) <= set(known):
-            raise HTTPException(400, "בחרו לפחות יחידה אחת לכיתה" if math else "בחרו לפחות שיעור אחד לכיתה")
+        # a class of library sections only (ערבית בלי פחד) names no lesson: the sections it opens are its course
+        given = body.get("library_sections")
+        had = next((c for c in a.classes() if c.get("id") == id), {}) if id is not None and given is None else {}
+        only_library = not math and isinstance(lessons, list) and not lessons and bool(given if given is not None else had.get("library_sections"))
+        if not isinstance(lessons, list) or (not lessons and not only_library) or not set(map(str, lessons)) <= set(known):
+            raise HTTPException(400, "בחרו לפחות יחידה אחת לכיתה" if math else "בחרו לפחות שיעור אחד לכיתה, או מדור בספרייה הדיגיטלית")
         lessons = [l for l in known if l in map(str, lessons)]
         teachers = body.get("teachers")
         if teachers is not None:
@@ -2771,7 +2776,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 raise HTTPException(400, "מורה של הכיתה צריך להיות אחד מהתלמידים הרשומים בה")
         sections = body.get("library_sections")   # without it, the class keeps the library sections it has
         if sections is not None:
-            if not isinstance(sections, list) or not all(isinstance(x, str) and x in video_library.SEED_IDS and video_library.has_node(x) for x in sections):
+            if not isinstance(sections, list) or not all(isinstance(x, str) and video_library.has_node(x) and (x in video_library.SEED_IDS or not video_library.tree().nodes[x]["parent"]) for x in sections):
                 # a sub-section added later has no permission of its own: its parent's covers it
                 raise HTTPException(400, "מדור לא מוכר בספרייה הדיגיטלית, או תת-מדור שנפתח עם המדור שלו. רעננו ונסו שוב")
             sections = list(dict.fromkeys(sections))

@@ -22,10 +22,11 @@ function resolveLesson(server,local,lessons){
 
 /* Whether a class's current lesson can be asked: "ok" (its lessons are of one level or several; a class's own teacher,
    a guide, is asked as its students are); "math" (its own path, not asked); "ambiguous" (it names no lessons, so the
-   class must be corrected); "none". */
+   class must be corrected); "library" (library sections only: its home is the library); "none". */
 function classState(cls){
   if(!cls) return "none";
   if(cls.subject==="math") return "math";
+  if(cls.library_only) return "library";   // a class of library sections only (ערבית בלי פחד): no lesson to ask
   return cls.level||(cls.levels&&cls.levels.length)?"ok":"ambiguous";
 }
 

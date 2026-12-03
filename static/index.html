@@ -90,6 +90,7 @@ body.home:not([data-view]) #feedbackBtn{display:none}
 @media (max-width:420px){#today:has(.fb-open:not([hidden])) .ps-note{padding-inline-end:84px}#today:has(.bell-open:not([hidden])) .ps-note{padding-inline-end:122px}
   #today .ps-tools .bell-open{width:30px;padding:0;justify-content:center}.bell-word{display:none}}
 /* what is new, shown once: the notifications and the feedback button, each an icon beside its few lines */
+body.lib-only #nav button:not([data-view="refer"]),body.lib-only #homeBtn,body.lib-only #vids>.back{display:none!important}   /* library sections only: no path, words or games */
 #newsDlg{width:min(92vw,420px);max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}
 #newsDlg h2{font:400 24px/1.2 var(--f-display);margin:0 0 12px;text-align:center}
 .news-item{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--bg);margin-bottom:10px}.news-item[hidden]{display:none}
@@ -3019,7 +3020,7 @@ function libFolders(box,row,digital){
     }
     if(!leaf.parent){   // a folder (שיעור 1, טיולים בכפר…): its title alone, folded; its videos open on a click, and stay open until the page is loaded again
       const fold=mark("liblevel","","details"), name=mark("","","summary");
-      name.append(mark("",leaf.name,"h3")); fold.open=libOpen.has(leaf.id); fold.ontoggle=()=>fold.open?libOpen.add(leaf.id):libOpen.delete(leaf.id);
+      name.append(mark("",leaf.name,"h3")); fold.open=libOpen.has(leaf.id)||document.body.classList.contains("lib-only"); fold.ontoggle=()=>fold.open?libOpen.add(leaf.id):libOpen.delete(leaf.id);   // library sections only: those are the course, open
       fold.append(name); into.append(fold); into=fold;
     }
     if(here.length) for(const v of here) row(v,libWatched,"ihki.libWatched","",false,into); else into.append(mark("","עוד אין סרטונים.","p"));
@@ -3097,6 +3098,7 @@ async function lessonFlow(){   // past the opening screen, once the class is kno
   if(!ENTERED||!k||!AUTH_URL||FREE||!can("path.use")||asideScreen()) return false;   // e.g. a reminder's videos come first
   const state=LH.classState(k);
   if(state==="ambiguous"||(state==="ok"&&!k.currentLesson)) return askLesson(true);
+  if(state==="library"){ showView("daily"); return false; }   // a class of library sections only: its sections (the videos screen) are its course
   if(state==="ok") goHome(); else if(document.body.dataset.view==="home") showView("");
   return false;
 }
@@ -10502,7 +10504,8 @@ async function sendClass(method,body){
 $("editForm").onsubmit=e=>{
   e.preventDefault();
   const lessons=[...$("editLessons").querySelectorAll(".chips :checked")].map(b=>b.value), math=isMathClass(editing);
-  if(!lessons.length){ $("editMsg").textContent=math?"בחרו לפחות יחידה אחת.":"בחרו לפחות שיעור אחד."; return; }
+  const onlyLibrary=!math&&!lessons.length&&editLibrary&&editLibrary.value().length>0;   // a class of library sections only (ערבית בלי פחד)
+  if(!lessons.length&&!onlyLibrary){ $("editMsg").textContent=math?"בחרו לפחות יחידה אחת.":"בחרו לפחות שיעור אחד, או מדור בספרייה הדיגיטלית."; return; }
   const who={name:$("editName").value,emails:$("editEmails").value,...(LIVE_TAB_ENABLED?{teachers:[...editTeacherSet]}:{}),...(editLibrary?{library_sections:editLibrary.value()}:{}),meetings:meetRows()};
   if(math){ sendClass(editing?"PUT":"POST",{...who,lessons,...(editing?{}:{subject:MATH_LABEL})}); return; }
   const homeworks=hwRows();
@@ -12336,6 +12339,8 @@ if(AUTH_URL){
         $("nav").querySelector('[data-view="verbs"]').hidden=!can("games.use");
         $("nav").querySelector('[data-view="games"]').hidden=!can("games.use")&&!can("tutor.use");
         const mine=me.classes||[];   // a teacher practises every lesson and is not asked for a class
+        // every class of the student's opens library sections only (ערבית בלי פחד): the videos are all they get
+        document.body.classList.toggle("lib-only",!teacher&&mine.length>0&&mine.every(c=>c.library_only));
         MY_CLASSES=teacher?[]:mine; MY_CLASS=null; FREE=teacher; TUTOR=!!me.tutor; TEACHER_DAILIES=me.dailies||[];
         const page=document.documentElement.dataset;   // a teacher views the app as a student of this page's classes (not math's, which has no home)
         TEACHER_ACCOUNT=teacher; PREVIEW=null;

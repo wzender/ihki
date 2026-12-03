@@ -111,8 +111,11 @@ def _normalized_row(row: dict[str, Any]) -> dict[str, Any]:
     if not set(teachers) <= set(emails):
         raise TeacherOperationError("מורה של הכיתה צריך להיות אחד מהתלמידים הרשומים בה", code="teacher_not_class_member")
     lessons = result.get("lessons")
-    if not isinstance(lessons, list) or not lessons or not all(isinstance(item, str) and item for item in lessons):
-        raise TeacherOperationError("בחרו לפחות שיעור או יחידה אחת לכיתה", code="class_lessons_missing")
+    # a class of library sections only (ערבית בלי פחד, for those who bought it) names no lesson
+    only_library = lessons == [] and isinstance(result.get("library_sections"), list) and bool(result["library_sections"])
+    if not isinstance(lessons, list) or (not lessons and not only_library) or not all(isinstance(item, str) and item for item in lessons):
+        raise TeacherOperationError("בחרו לפחות שיעור או יחידה אחת לכיתה, או מדור בספרייה הדיגיטלית (library_sections)",
+                                    code="class_lessons_missing")
     lessons = list(dict.fromkeys(lessons))
     homeworks = result.get("homeworks") or []
     if not isinstance(homeworks, list) or len(homeworks) > MAX_HOMEWORKS or not all(isinstance(item, dict) for item in homeworks):

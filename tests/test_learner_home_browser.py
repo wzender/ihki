@@ -1025,6 +1025,9 @@ out.view=view();
 out.headings=[...document.querySelectorAll("#vids h2,#vids h3")].map(h=>h.textContent);
 out.first=document.querySelector("#vids .back").nextElementSibling.tagName;
 out.videos=[...document.querySelectorAll("#vids button bdi")].map(b=>b.textContent);
+out.nav=[...document.querySelectorAll("#nav button")].filter(b=>getComputedStyle(b).display!=="none").map(b=>b.dataset.view);
+out.back=[document.getElementById("homeBtn"),...document.querySelectorAll("#vids .back")].map(b=>getComputedStyle(b).display);
+out.open=[...document.querySelectorAll("#vids details.liblevel")].map(d=>d.open);
 """
 
 
@@ -1069,6 +1072,30 @@ def test_the_videos_button_shows_the_folders_outside_the_digital_library(site):
     assert r["headings"] == ["העשרה", "טיולים בכפר", "פרקי אבות עם אמיר"] and r["videos"] == ["טיול בכפר"]
     assert r["folds"] == ["טיולים בכפר", "פרקי אבות עם אמיר"] and r["before"] == [] and r["after"] == ["טיול בכפר"]   # closed until its title is clicked
     assert r["libHeadings"] == ["שלב א"] and r["libVideos"] == ["הכנה לקורס"]   # מערכת דיגיטלית alone, under its own button
+
+
+LIBRARY_ONLY = """
+await until(()=>view()==="daily",8000); await sleep(500);
+out.view=view(); out.dialogs=[...document.querySelectorAll("dialog[open]")].map(d=>d.id);
+out.headings=[...document.querySelectorAll("#vids h2,#vids h3")].map(h=>h.textContent);
+out.videos=[...document.querySelectorAll("#vids button bdi")].map(b=>b.textContent);
+out.nav=[...document.querySelectorAll("#nav button")].filter(b=>getComputedStyle(b).display!=="none").map(b=>b.dataset.view);
+out.back=[document.getElementById("homeBtn"),...document.querySelectorAll("#vids .back")].map(b=>getComputedStyle(b).display);
+out.open=[...document.querySelectorAll("#vids details.liblevel")].map(d=>d.open);
+"""
+
+
+def test_a_class_of_library_sections_only_opens_on_the_library(site):
+    """ערבית בלי פחד: a class with no lesson, only a library section, lands on its videos (no lesson question)."""
+    site.auth.layout[0] = dict(site.auth.layout[0], lessons=[], library_sections=["avot"])
+    site.auth.level_videos = lambda table, fresh=False: [] if table != "library" else [
+        {"id": 1, "level": "d1", "title": "הכנה לקורס", "url": "https://vimeo.com/76979871"},
+        {"id": 2, "level": "avot", "title": "פרק ראשון", "url": "https://vimeo.com/76979872"}]
+    r = site("dana@x.com", LIBRARY_ONLY)
+    assert r["view"] == "daily" and "lessonDlg" not in r["dialogs"], r
+    assert r["videos"] == ["פרק ראשון"]
+    assert r["open"] == [True]   # its section is the course: open
+    assert r["nav"] == ["refer"] and set(r["back"]) == {"none"}   # no path, words or games, and no way back to a path
 
 
 DAILY_BTN = """

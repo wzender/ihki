@@ -784,12 +784,17 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
             return {"ok": False, "error": str(exc)}
 
     @tool(description=("Prepare one class change for confirmation. Allowed operations: create_class, rename_class, "
-                              "add_student, remove_student. This does not mutate data."), structured_output=True)
+                              "add_student, remove_student. This does not mutate data. create_class takes "
+                              "content_collection_ids (its levels or content collections) and/or library_sections "
+                              "(main digital-library sections, ids or names from list_library_sections). A class "
+                              "of library sections only (e.g. ערבית בלי פחד for those who bought that course) gives "
+                              "library_sections and no content_collection_ids: its students get those sections "
+                              "and no level or lesson."), structured_output=True)
     async def prepare_class_change(
         operation: Literal["create_class", "rename_class", "add_student", "remove_student"],
         class_id: int | None = None, name: str = "", subject: str = "", email: str = "",
         nickname: str = "", students: list[dict[str, str]] | None = None,
-        content_collection_ids: list[str] | None = None,
+        content_collection_ids: list[str] | None = None, library_sections: list[str] | None = None,
     ) -> dict[str, Any]:
         current, store = actor(), auth()
         if current is None or store is None:
@@ -802,7 +807,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                                             subject=subject, email=email, nickname=nickname, students=students,
                                             initial_lessons=initial_lessons(),
                                             collection_ids=content_collection_ids,
-                                            collections=content_collections())
+                                            collections=content_collections(), library_sections=library_sections)
             approval_id, _ = class_approvals.prepare(str(current["id"]), plan)
             shown = {key: value for key, value in plan.items()
                      if key not in {"state", "emails", "nicknames", "content_ids"}}
