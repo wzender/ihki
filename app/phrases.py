@@ -178,6 +178,21 @@ def serve(compiled: "course.Compiled") -> None:
         rebuild()
 
 
+def edition_of_lesson(lesson: str) -> str:
+    """The edition of a lesson's level (פברואר 2026, דצמבר 2026…); "" for a lesson the course does not have."""
+    level = next((l["level"] for l in LESSONS if l["id"] == lesson), None)
+    return next((v.get("edition") or "" for v in LEVELS if v["id"] == level), "")
+
+
+def through(lesson: str, lessons: list[str]) -> list[str]:
+    """Of `lessons` (in the course's order), those up to `lesson` within its edition: what a learner there has learnt.
+    A דצמבר 2026 class's lesson reaches back to that edition's start, never into פברואר 2026's lessons."""
+    if lesson not in lessons:
+        return []
+    edition = edition_of_lesson(lesson)
+    return [l for l in lessons[:lessons.index(lesson) + 1] if edition_of_lesson(l) == edition]
+
+
 def phrase_by_id(phrase_id: int) -> dict | None:
     """A phrase of the bank by its id (not by its place: an id is fixed, a place is not), or None."""
     return PHRASE_BY_ID.get(phrase_id)

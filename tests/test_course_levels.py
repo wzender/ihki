@@ -28,7 +28,7 @@ def test_a_new_level_comes_after_the_last_and_numbers_its_lessons_on(doc):
     lv = new["levels"][-1]
     assert (lv["level"], lv["name"], lv["count"], lv["first"]) == (3, "שלב ג", 10, 19)   # שלב ב ends at שיעור 18
     compiled = course.compile_course(new)
-    assert compiled.levels[-1] == {"id": "3", "name": "שלב ג"}
+    assert compiled.levels[-1] == {"id": "3", "name": "שלב ג", "edition": "פברואר 2026"}
     first = next(l for l in compiled.lessons if l["id"] == "3.1")
     assert first["name"] == "שיעור 19" and "soon" not in first
     assert sum(l["level"] == "3" for l in compiled.lessons) == 10
@@ -70,7 +70,7 @@ def test_a_level_change_that_cannot_be_made_is_refused(doc, op, says):
 
 def test_a_document_with_levels_out_of_order_does_not_validate(doc):
     doc["levels"][1]["level"] = 3
-    with pytest.raises(CourseError, match="ברצף"):
+    with pytest.raises(CourseError, match="ברצף"):   # 1, 3: an edition's levels follow one another
         course.validate(doc)
 
 
@@ -97,7 +97,7 @@ def test_a_published_level_reaches_the_class_tools_and_the_library_at_once(ready
         assert state.lesson_topic_counts["3.1"] == 1
         assert library.lesson_section("3.1") == "lesson-3-1"   # under שלב ג's section of the digital library
         served = c.get("/api/phrases", headers=STUDENT).json()
-        assert {"id": "3", "name": "שלב ג"} in served["levels"]
+        assert {"id": "3", "name": "שלב ג", "edition": "פברואר 2026"} in served["levels"]
         assert any(l["id"] == "3.1" and l["name"] == "שיעור 19" for l in served["lessons"])
         # the MCP's class tools offer it too
         session = Session(auth, store)

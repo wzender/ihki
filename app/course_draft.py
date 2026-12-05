@@ -17,8 +17,10 @@ is not touched. Operations (`op["op"]`), each naming the topic by its id (`cat`,
   delete_topic {cat}
   move_topic {cat, to}                                      within its lesson
   add_lesson {level, n}                                     a planned lesson of the level gets written (empty)
-  add_level {name, count, first?}                           a new level after the last one, with `count` planned
-                                                           lessons shown from `first` (by default, on from the last's)
+  add_level {name, count, first?, edition?}                 a new level after the last one of its edition (by default
+                                                           the last level's), with `count` planned lessons shown from
+                                                           `first` (by default on from that one's; a new edition's
+                                                           levels are numbered in a block of their own, from שיעור 1)
   update_level {level, name?, count?}                       its name, or how many lessons it plans (not fewer than
                                                            the highest written one)
   delete_level {level}                                      the last level, while none of its lessons is written
@@ -205,18 +207,36 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
         name, count = str(op.get("name") or "").strip(), _count(op.get("count"))
         if not name:
             raise CourseError("כתבו את שם השלב")
-        if any(lv["name"] == name for lv in new["levels"]):
-            raise CourseError(f"כבר יש שלב בשם {name}")
-        last = new["levels"][-1]
+        given = " ".join(str(op.get("edition") or "").split())
+        edition = given or course.edition_of(new["levels"][-1])
+        if len(edition) > course.MAX_EDITION:
+            raise CourseError(f"שם המהדורה ארוך מדי (עד {course.MAX_EDITION} תווים)")
+        mine = [lv for lv in new["levels"] if course.edition_of(lv) == edition]
+        if any(lv["name"] == name for lv in mine):
+            raise CourseError(f"כבר יש שלב בשם {name} במהדורה {edition}")
         first = op.get("first")
-        first = last.get("first", 1) + last["count"] if first in (None, "") else _count(first, "מספר השיעור הראשון", 1000)
-        new["levels"].append({"level": last["level"] + 1, "name": name, "count": count, "first": first, "lessons": []})
+        if mine:   # the edition's next level, numbered on from its last (and its lessons, unless `first` says otherwise)
+            last = mine[-1]
+            number = last["level"] + 1
+            if (number - 1) // course.EDITION_BLOCK != (last["level"] - 1) // course.EDITION_BLOCK:
+                raise CourseError(f"למהדורה {edition} אין מקום לשלב נוסף ({course.EDITION_BLOCK} שלבים לכל מהדורה)")
+            start = last.get("first", 1) + last["count"]
+        else:   # a new edition: its levels in the next block of numbers, its lessons from שיעור 1
+            number = max(lv["level"] for lv in new["levels"]) // course.EDITION_BLOCK * course.EDITION_BLOCK \
+                + course.EDITION_BLOCK + 1
+            start = 1
+        first = start if first in (None, "") else _count(first, "מספר השיעור הראשון", 1000)
+        level = {"level": number, "name": name, "count": count, "first": first, "lessons": []}
+        if edition != course.DEFAULT_EDITION:
+            level = {"level": number, "edition": edition, **{k: v for k, v in level.items() if k != "level"}}
+        new["levels"].append(level)
+        new["levels"].sort(key=lambda lv: lv["level"])
     elif kind == "update_level":
         lv = _level(new, op.get("level"))
         if op.get("name") not in (None, ""):
             name = str(op["name"]).strip()
-            if any(v is not lv and v["name"] == name for v in new["levels"]):
-                raise CourseError(f"כבר יש שלב בשם {name}")
+            if any(v is not lv and v["name"] == name and course.edition_of(v) == course.edition_of(lv) for v in new["levels"]):
+                raise CourseError(f"כבר יש שלב בשם {name} במהדורה {course.edition_of(lv)}")
             lv["name"] = name
         if op.get("count") not in (None, ""):
             count = _count(op["count"])
@@ -226,11 +246,12 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
             lv["count"] = count
     elif kind == "delete_level":
         lv = _level(new, op.get("level"))
-        if lv is not new["levels"][-1] or len(new["levels"]) == 1:
-            raise CourseError("אפשר למחוק רק את השלב האחרון, ולא את השלב היחיד")
+        mine = [v for v in new["levels"] if course.edition_of(v) == course.edition_of(lv)]
+        if lv is not mine[-1] or len(new["levels"]) == 1 or lv["level"] == 1:
+            raise CourseError("אפשר למחוק רק את השלב האחרון של מהדורה, ולא את השלב הראשון של הקורס")
         if lv["lessons"]:
             raise CourseError(f"ב{lv['name']} יש שיעורים כתובים. מחקו אותם קודם")
-        new["levels"].pop()
+        new["levels"].remove(lv)
     else:
         raise CourseError(f"פעולה לא מוכרת: {kind}")
     compiled = course.compile_course(new)   # every change leaves a course that compiles, or is refused

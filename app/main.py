@@ -351,6 +351,12 @@ MIGRATE_CLASSES = ("alter table public.classes add column if not exists nickname
 MAX_HOMEWORKS = 30
 
 
+def staff_level_name(level: dict) -> str:
+    """A level as the staff see it: with its edition when the course has more than one ("שלב א · דצמבר 2026")."""
+    editions = {l.get("edition") for l in LEVELS}
+    return f"{level['name']} · {level['edition']}" if len(editions) > 1 and level.get("edition") else level["name"]
+
+
 def is_math(c: dict) -> bool:
     return subject_code(c.get("subject")) == "math"
 
@@ -691,7 +697,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         state.initial_class_lessons = {SUBJECT_LABELS["arabic"]: READY_LESSONS[0] if READY_LESSONS else "",
                                        SUBJECT_LABELS["math"]: algebra9()["units"][0]["id"]}
         state.class_content_collections = [
-            {"id": f"arabic-stage-{level['id']}", "name": level["name"], "subject": SUBJECT_LABELS["arabic"],
+            {"id": f"arabic-stage-{level['id']}", "name": staff_level_name(level), "subject": SUBJECT_LABELS["arabic"],
              "content_ids": [lesson["id"] for lesson in LESSONS if lesson["level"] == level["id"]]}
             for level in LEVELS
         ] + [
@@ -1536,7 +1542,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 "features": features_list(table),
                 "feature_setup": "" if table is not None else CREATE_FEATURE_ACCESS,
                 "tier_counts": {t: sum(u["tier"] == t for u in listed) for t in TIERS},
-                "setup": "", "migration": "", "levels": [{"id": v["id"], "name": v["name"]} for v in LEVELS],
+                "setup": "", "migration": "", "levels": [{"id": v["id"], "name": staff_level_name(v)} for v in LEVELS],
                 "tiers": [{"id": t, "name": TIER_NAMES[t]} for t in TIERS], "me": actor["id"] if actor else ""}
 
     @app.get("/api/access/lookup")

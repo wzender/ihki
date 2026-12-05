@@ -2994,7 +2994,8 @@ let LIB_OK=false;   // the account may open the digital library (library.view)
 /* The library is shown in two places: מערכת דיגיטלית (the levels and their lessons) under the digital library button, and
    the other folders (בוגרים מספרים, טיולים בכפר…) under the videos button. */
 const LIB_DIGITAL="digital";
-const libDigitalIds=()=>new Set(libLeaves(LIB_SECTIONS.filter(n=>n.id===LIB_DIGITAL)).map(x=>x.id));
+const isDigital=n=>n.id===LIB_DIGITAL||!!n.digital;   // מערכת דיגיטלית, and each later edition's of the course
+const libDigitalIds=()=>new Set(libLeaves(LIB_SECTIONS.filter(isDigital)).map(x=>x.id));
 const libOther=()=>{ const d=libDigitalIds(), mine=new Set(LIB_VISIBLE); return libLeaves().filter(x=>!d.has(x.id)&&mine.has(x.id)); };   // the folders outside מערכת דיגיטלית that the user may watch
 const libDigital=()=>{ const d=libDigitalIds(), mine=new Set(LIB_VISIBLE); return libLeaves().filter(x=>d.has(x.id)&&mine.has(x.id)); };
 /* Draws the folders of one of the two: each section the user may watch under its own name alone (שיעור 1, שיעור 2…), an
@@ -3004,7 +3005,7 @@ function libFolders(box,row,digital){
   const vids=libVideos(), d=libDigitalIds(), leaves=libLeaves().filter(x=>d.has(x.id)===digital), known=new Set(libLeaves().map(x=>x.id)), mine=new Set(LIB_VISIBLE);
   // a level the student's classes do not study (שלב א, for a student of שלב ב) stays closed behind a button of its name
   const study=new Set(FREE?[]:(MY_CLASS?[MY_CLASS]:MY_CLASSES).flatMap(k=>k.levels||[])), other=new Map(), closed=new Map();
-  if(digital&&study.size) for(const top of LIB_SECTIONS.filter(n=>n.id===LIB_DIGITAL)) for(const n of top.children||[]) if(n.level&&!study.has(n.level)) for(const x of libLeaves([n])) other.set(x.id,n);
+  if(digital&&study.size) for(const top of LIB_SECTIONS.filter(isDigital)) for(const n of top.children||[]) if(n.level&&!study.has(n.level)) for(const x of libLeaves([n])) other.set(x.id,n);
   let shown=0;
   for(const leaf of leaves){
     const here=vids.filter(v=>v.section===leaf.id); if(!here.length&&(leaf.parent||!mine.has(leaf.id))) continue;
@@ -3083,7 +3084,7 @@ async function askLesson(required){   // the question; true when it came up
   const state=LH.classState(k); if(state!=="ok"&&state!=="ambiguous") return false;
   LESSON_ASKED=true;
   const level=ALL_LEVELS.find(v=>v.id===k.level), several=(k.levels||[]).length>1;   // a class of several levels: the lessons under each one's name
-  const levelName=id=>(ALL_LEVELS.find(v=>v.id===id)||{}).name||"";
+  const levelName=id=>levelLabel(ALL_LEVELS.find(v=>v.id===id));
   const lessons=ALL_LESSONS.filter(l=>(k.lessons||[]).includes(l.id)).map(l=>({id:l.id,name:l.soon?`${l.name} (בקרוב)`:l.name,...(several?{group:levelName(l.level)}:{})}));
   if(!lessons.length) try{ rumTrack("lesson-dialog-empty",{lessons:(k.lessons||[]).length,known:ALL_LESSONS.length}); }catch{}
   // no lesson to offer (the class's lessons are not in the course the app has): never a question with no answer
@@ -3319,7 +3320,7 @@ async function openNotify(classes){
       const leaves=libLeaves();
       for(const leaf of leaves) group(`ספרייה · ${leaf.label}`,LIBRARY.filter(v=>v.section===leaf.id),v=>`lib-${v.id}`);
       group("ספרייה",LIBRARY.filter(v=>!leaves.some(l=>l.id===v.section)),v=>`lib-${v.id}`);
-      for(const level of ALL_LEVELS) group(`סרטונים יומיים · ${level.name}`,DAILIES.filter(v=>v.level===level.id),v=>`daily-${v.id}`);
+      for(const level of ALL_LEVELS) group(`סרטונים יומיים · ${levelLabel(level,true)}`,DAILIES.filter(v=>v.level===level.id),v=>`daily-${v.id}`);
       if(!pick.options.length){ const o=document.createElement("option"); o.value=""; o.textContent="אין סרטונים"; pick.append(o); }
     }
   };
@@ -3721,7 +3722,8 @@ function drawWordList(box){
   const meta=mark("wl-meta","","p"), list=mark("wl-list","","div");
   box.append(search,slide,meta,list);
   // the dictionary reaches back to the start of the course: a stage ב class knows stage א's words too
-  const known=ALL_LESSONS.filter(l=>!l.soon&&place(l.id)<=place(lessons[end].id));
+  const edition=editionOfLesson(lessons[end].id);   // the edition's lessons only: דצמבר 2026's שלב ב does not reach פברואר's שלב א
+  const known=ALL_LESSONS.filter(l=>!l.soon&&place(l.id)<=place(lessons[end].id)&&editionOfLesson(l.id)===edition);
   const verbs=PHRASES.filter(p=>p.binyan&&GAMES.some(g=>g.id===p.cat)&&known.some(l=>l.id===p.unlock));
   const entries=[...known.flatMap(l=>PHRASES.filter(p=>learn.get(p.cat)===l.id).map(p=>({p,l}))),...verbs.map(p=>({p,l:known.find(l=>l.id===p.unlock),verb:true}))]
     .map(e=>({...e,keys:[...dictForms(e.p.tr),...String(e.p.tr).split(/,\s*/).flatMap(dictForms),...dictForms(WORD_PLURALS[e.p.tr]),
@@ -5164,7 +5166,12 @@ function count(t,what="תורגלו"){   // "11/70 תורגלו", or the mark of
   n.dir="ltr"; n.textContent=`${t.done}/${t.n}`; s.append(n," "+what); return s;
 }
 const levelOf=l=>ALL_LEVELS.find(v=>v.id===l.level)||{name:""};
-const lessonName=l=>l?(ALL_LEVELS.length>1?levelOf(l).name+" · ":"")+l.name:"";
+/* The course's editions (פברואר 2026, דצמבר 2026…): learners see a level's name ("שלב א"), the staff see it with its
+   edition once the course has more than one. A lesson's edition is its level's. */
+const severalEditions=()=>new Set(ALL_LEVELS.map(v=>v.edition)).size>1;
+const levelLabel=(v,staff=TEACHER_ACCOUNT&&!PREVIEW)=>v?v.name+(staff&&v.edition&&severalEditions()?` · ${v.edition}`:""):"";
+const editionOfLesson=id=>(ALL_LEVELS.find(v=>v.id===(ALL_LESSONS.find(l=>l.id===id)||{}).level)||{}).edition;
+const lessonName=l=>l?(ALL_LEVELS.length>1?levelLabel(levelOf(l))+" · ":"")+l.name:"";
 function lessonsWord(ls){   // lessons of one level by their numbers: "שיעור 3", "שיעורים 3–10", "שיעורים 1–2, 5"
   const runs=[]; for(const l of ls){ const r=runs[runs.length-1]; if(r&&l.n===r[1]+1) r[1]=l.n; else runs.push([l.n,l.n]); }
   // each run isolated left to right, so Hebrew text around it does not turn "1–10" into "10–1"
@@ -9245,7 +9252,7 @@ function drawCourseDraftBar(box){
 function drawCourseTree(box){
   const card=mark("card course-tree",""); card.append(mark("","השיעורים","h2")); box.append(card);
   for(const level of COURSE_TAB.outline){
-    const lv=document.createElement("details"); lv.className="sec"; lv.append(mark("",`שלב ${level.level} · ${level.name}`,"summary"));
+    const lv=document.createElement("details"); lv.className="sec"; lv.append(mark("",`שלב ${level.level} · ${level.name}${new Set(COURSE_TAB.outline.map(v=>v.edition)).size>1?` · ${level.edition}`:""}`,"summary"));
     const written=new Set(level.lessons.map(l=>l.n));
     for(const lesson of level.lessons){
       const ld=document.createElement("details"); ld.className="sec course-lesson"; ld.append(mark("",`שיעור ${lesson.id} · ${lesson.topics.length} נושאים`,"summary"));
@@ -9279,8 +9286,8 @@ function drawCourseTree(box){
       if(+lc.value!==level.count) op.count=+lc.value;
       if(op.name||op.count) courseChange(op); };
     edit.append(lf);
-    const last=COURSE_TAB.outline[COURSE_TAB.outline.length-1];
-    if(level===last&&COURSE_TAB.outline.length>1&&!level.lessons.length){
+    const last=COURSE_TAB.outline.filter(v=>v.edition===level.edition).pop();   // the last level of its edition
+    if(level===last&&level.level!==1&&!level.lessons.length){
       const del=mark("btn danger","מחיקת השלב","button");
       del.onclick=()=>{ if(confirm(`למחוק את ${level.name} מהטיוטה?`)) courseChange({op:"delete_level",level:level.level}); };
       edit.append(del); }
@@ -9296,9 +9303,15 @@ function drawCourseTree(box){
   const prev=COURSE_TAB.outline[COURSE_TAB.outline.length-1];
   const nm=document.createElement("input"); nm.placeholder="שם השלב, למשל שלב ג"; nm.setAttribute("aria-label","שם השלב");
   const cnt=document.createElement("input"); cnt.type="number"; cnt.min=1; cnt.max=60; cnt.value=10; cnt.setAttribute("aria-label","מספר השיעורים");
+  // the edition: a later level of one the course has, or the first level of a new one (דצמבר 2026), numbered from שיעור 1
+  const ed=document.createElement("input"); ed.setAttribute("list","courseEditions"); ed.value=prev&&prev.edition||""; ed.placeholder="מהדורה, למשל דצמבר 2026"; ed.setAttribute("aria-label","מהדורה");
+  const eds=document.createElement("datalist"); eds.id="courseEditions"; for(const e of new Set(COURSE_TAB.outline.map(v=>v.edition))) eds.append(new Option(e));
   const go=mark("btn primary","הוספה","button"); go.type="submit";
-  f.append(nm,cnt,go,mark("meta",prev?`השיעורים ימוספרו אחרי השיעורים של ${prev.name}`:"","small"));
-  f.onsubmit=e=>{ e.preventDefault(); if(!nm.value.trim()) return; courseChange({op:"add_level",name:nm.value.trim(),count:+cnt.value}); };
+  const hint=mark("meta","","small"), say=()=>{ const mine=COURSE_TAB.outline.filter(v=>v.edition===ed.value.trim()).pop();
+    hint.textContent=mine?`השיעורים ימוספרו אחרי השיעורים של ${mine.name} · ${mine.edition}`:ed.value.trim()?`מהדורה חדשה: השיעורים יתחילו משיעור 1`:""; };
+  ed.oninput=say; say();
+  f.append(nm,cnt,ed,eds,go,hint);
+  f.onsubmit=e=>{ e.preventDefault(); if(!nm.value.trim()) return; courseChange({op:"add_level",name:nm.value.trim(),count:+cnt.value,...(ed.value.trim()?{edition:ed.value.trim()}:{})}); };
   add.append(f); card.append(add);
 }
 function drawCourseVersions(box){
@@ -10395,7 +10408,7 @@ function dailyRows(box,levels,days){
   if(!mine.length) box.append(mark("note",DAILIES.length?"לרמות של הכיתה עוד אין סרטונים יומיים. מוסיפים אותם תחת „תוכן”.":"עוד אין סרטונים יומיים. מוסיפים אותם תחת „תוכן”, ואז קובעים כאן תאריך לכל אחד.","p"));
   for(const v of mine){
     const row=mark("dayrow","","label"), t=document.createElement("bdi"), day=Object.assign(document.createElement("input"),{type:"date",value:days[v.id]||""});
-    t.textContent=(levels.length>1?(ALL_LEVELS.find(x=>x.id===v.level)||{name:""}).name+" · ":"")+v.title;
+    t.textContent=(levels.length>1?levelLabel(ALL_LEVELS.find(x=>x.id===v.level),true)+" · ":"")+v.title;
     day.oninput=()=>{ if(day.value) days[v.id]=day.value; else delete days[v.id]; };
     row.append(t,day); box.append(row);
   }
@@ -10441,7 +10454,7 @@ function editClass(c){
   for(const box of [$("editHws").closest("fieldset"),$("editDailies").closest("fieldset")]) box.hidden=math;
   // the lessons by level: a level's box ticks all of it, its chips one lesson each; a new class starts with the first level
   const units=MATH_UNITS||[], groups=math?[{name:"מתמטיקה כיתה ט׳ · 5 יח״ל",items:units.map(u=>({id:u.id,label:u.name,title:`${u.count} מיומנויות`}))}]
-    :ALL_LEVELS.map(v=>({name:v.name,items:ALL_LESSONS.filter(l=>l.level===v.id).map(l=>({id:l.id,label:String(l.n),soon:l.soon,title:l.soon?`${l.name}: עוד לא מוכן, ייפתח לכיתה כשיהיה`:l.name}))}));
+    :ALL_LEVELS.map(v=>({name:levelLabel(v,true),items:ALL_LESSONS.filter(l=>l.level===v.id).map(l=>({id:l.id,label:String(l.n),soon:l.soon,title:l.soon?`${l.name}: עוד לא מוכן, ייפתח לכיתה כשיהיה`:l.name}))}));
   const pick=$("editLessons"), chosen=c?c.lessons:math?units.map(u=>u.id):ALL_LESSONS.filter(l=>l.level===(ALL_LEVELS[0]||{}).id).map(l=>l.id);
   pick.innerHTML="";
   if(math&&!units.length) pick.append(mark("note","לא הצלחנו לטעון את יחידות המתמטיקה. לחצו „רענון” ונסו שוב.","p"));
@@ -10540,7 +10553,7 @@ function newClass(){
   else ALL_LEVELS.forEach((v,k)=>{
     const lab=document.createElement("label"), box=document.createElement("input"), text=document.createElement("span"), ls=ALL_LESSONS.filter(l=>l.level===v.id);
     box.type="radio"; box.name="newLevel"; box.value=v.id; box.checked=!k;
-    text.append(v.name,mark("",`${lessonsWord(ls)} · ${ls.filter(l=>!l.soon).length} מוכנים`,"small")); lab.append(box,text); levels.append(lab);
+    text.append(levelLabel(v,true),mark("",`${lessonsWord(ls)} · ${ls.filter(l=>!l.soon).length} מוכנים`,"small")); lab.append(box,text); levels.append(lab);
   });
   wizStudents(); wizStep(0); $("newDlg").showModal(); $("newName").focus();
 }

@@ -45,7 +45,10 @@ def test_the_course_serves_exactly_what_the_code_workbook_served():
     changed = [i for i, (p, old) in enumerate(zip(served, SNAPSHOT["phrases"])) if fingerprint(p) != old]
     assert len(served) == len(SNAPSHOT["phrases"]) and changed == [], f"phrases changed: {changed[:10]}"
     for name in ("categories", "lessons", "levels", "games"):
-        assert plain(getattr(phrases, name.upper())) == SNAPSHOT[name], name
+        served = plain(getattr(phrases, name.upper()))
+        if name == "levels":   # each level now says its edition: the workbook's are all of the first
+            assert {level.pop("edition") for level in served} == {"פברואר 2026"}
+        assert served == SNAPSHOT[name], name
 
 
 def test_every_workbook_phrase_is_one_item_with_its_id_and_its_hebrew_as_its_key(doc):

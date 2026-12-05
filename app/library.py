@@ -53,6 +53,34 @@ def _seed_rows(nodes: list[dict] = SEED_SECTIONS, parent: str | None = None) -> 
 SEED_ROWS = _seed_rows()
 
 
+DIGITAL_ROOT = "digital"
+EDITION_ROOT = "ed"   # an edition's own מערכת דיגיטלית: "ed11" for the edition whose first level is 11
+
+
+def is_digital_root(node_id: str) -> bool:
+    """מערכת דיגיטלית, or a later edition's (its levels and their lessons): the digital library button shows them."""
+    return node_id == DIGITAL_ROOT or (node_id.startswith(EDITION_ROOT) and node_id[len(EDITION_ROOT):].isdigit())
+
+
+def _edition_rows() -> list[dict]:
+    """A later edition of the course (course.DEFAULT_EDITION's levels are מערכת דיגיטלית's שלב א..ד) has a main section
+    of its own, "מערכת דיגיטלית · דצמבר 2026", with a section for each of its levels (their lessons' sections go under
+    them, as under שלב א). Built from the course, like the lessons' sections."""
+    from .course import DEFAULT_EDITION
+    rows, roots = [], {}
+    for level in LEVELS:
+        edition = level.get("edition") or DEFAULT_EDITION
+        if edition == DEFAULT_EDITION:
+            continue
+        if edition not in roots:
+            roots[edition] = EDITION_ROOT + level["id"]
+            rows.append({"id": roots[edition], "parent_id": None, "name": f"מערכת דיגיטלית · {edition}",
+                         "ord": 100 + int(level["id"]), "level": "", "holds_videos": False})
+        rows.append({"id": "d" + level["id"], "parent_id": roots[edition], "name": level["name"],
+                     "ord": int(level["id"]), "level": level["id"], "holds_videos": False})
+    return rows
+
+
 def _lesson_rows() -> list[dict]:
     """A sub-section for each lesson of each level of the course, under the level's own section (שלב א ‣ שיעור 1, שלב ב ‣
     שיעור 10…), in the lesson's order. They are built from the course itself and always part of the tree, like the seed,
@@ -68,8 +96,9 @@ def _lesson_rows() -> list[dict]:
     return rows
 
 
+EDITION_ROWS = _edition_rows()
 LESSON_ROWS = _lesson_rows()
-BASE_ROWS = [*SEED_ROWS, *LESSON_ROWS]   # the tree before the table adds to it
+BASE_ROWS = [*SEED_ROWS, *EDITION_ROWS, *LESSON_ROWS]   # the tree before the table adds to it
 # Permissions ("lib:<id>") and a class's sections exist only for the seeded sections: the permissions table's check
 # constraint lists them (see main.ENTITLEMENTS_SQL). A sub-section added later has none of its own: whoever has its
 # parent has it.
@@ -189,11 +218,12 @@ _stored: list[dict] = []   # the table's rows as last read (empty: the seed is t
 
 
 def _rebuild_lessons() -> None:   # another version of the course is served (phrases.serve): its lessons' sections
-    global _tree, LESSON_ROWS, BASE_ROWS
+    global _tree, LESSON_ROWS, EDITION_ROWS, BASE_ROWS
     with_lessons = BASE_ROWS is not SEED_ROWS   # (a test may leave the lessons' sections out)
+    EDITION_ROWS = _edition_rows()
     LESSON_ROWS = _lesson_rows()
     if with_lessons:
-        BASE_ROWS = [*SEED_ROWS, *LESSON_ROWS]
+        BASE_ROWS = [*SEED_ROWS, *EDITION_ROWS, *LESSON_ROWS]
     _tree = Tree([*_stored, *_missing(_stored)]) if _stored else Tree(BASE_ROWS)
 
 
@@ -316,7 +346,8 @@ def public_sections() -> list[dict]:
     sub-sections."""
     def one(node: dict) -> dict:
         out = {"id": node["id"], "name": node["name"], "depth": node["depth"], "holds_videos": node["holds"],
-               **({"level": node["level"]} if node["level"] else {})}
+               **({"level": node["level"]} if node["level"] else {}),
+               **({"digital": True} if is_digital_root(node["id"]) else {})}
         if node["children"]:
             out["children"] = [one(_tree.nodes[child]) for child in node["children"]]
         return out

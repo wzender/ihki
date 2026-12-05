@@ -28,6 +28,14 @@ from . import workbook
 from .texts import read_line
 
 FORMAT = 1
+# A course edition: the levels of one version of the course taught to the classes that started it (פברואר 2026, then
+# דצמבר 2026: שלב א and שלב ב written again). A level names its edition ("edition"); one that names none is of the
+# first. Each edition's levels are numbered in a block of their own (1-10, 11-20...), so a new edition's שלב א is a
+# level of its own (11, its lessons "11.1"...), never the next level of another edition (3 is שלב ג of the first, as
+# the library's sections have it). Learners see a level's name ("שלב א"); the staff see it with its edition.
+DEFAULT_EDITION = "פברואר 2026"
+EDITION_BLOCK = 10
+MAX_EDITION = 40
 KINDS = frozenset({"learn", "match", "say", "read", "write"})
 NO_ITEMS = frozenset({"match", "write"})   # a matching game deals the lesson's words; a writing task has a task
 ID_LIMIT = 1_000_000   # main.TEXT_BASE: the teacher texts' phrase ids start there
@@ -45,6 +53,11 @@ class Compiled:
     categories: list[dict]
     phrases: list[dict]   # each with its "id" and "key"
     guessed: dict[str, list[str]] = field(default_factory=dict)   # topic id -> words read by rule
+
+
+def edition_of(level: dict) -> str:
+    """A level's edition: what it names, or the first edition's."""
+    return " ".join(str(level.get("edition") or "").split()) or DEFAULT_EDITION
 
 
 def cat_of(level: int, n: int, tid: str) -> str:
@@ -152,8 +165,26 @@ def validate(doc: dict) -> None:
         seen_ids.add(item_id)
 
     numbers = [level.get("level") for level in doc.get("levels") or []]
-    if not numbers or numbers != list(range(1, len(numbers) + 1)):
-        raise CourseError("השלבים צריכים להיות ממוספרים ברצף מ-1")
+    if not numbers or numbers[0] != 1 or any(not isinstance(n, int) or isinstance(n, bool) for n in numbers) \
+            or any(b <= a for a, b in zip(numbers, numbers[1:])):
+        raise CourseError("השלבים צריכים להיות ממוספרים בסדר עולה, מ-1")
+    blocks: dict[int, str] = {}   # each edition's levels in a block of numbers of their own
+    names: set[tuple[str, str]] = set()
+    last_of: dict[int, int] = {}
+    for level in doc.get("levels") or []:
+        edition = edition_of(level)
+        if len(edition) > MAX_EDITION:
+            raise CourseError(f"שלב {level['level']}: שם המהדורה ארוך מדי (עד {MAX_EDITION} תווים)")
+        block = (level["level"] - 1) // EDITION_BLOCK
+        if blocks.setdefault(block, edition) != edition or list(blocks.values()).count(edition) > 1:
+            raise CourseError(f"שלב {level['level']}: כל מהדורה בטווח מספרים משלה ({EDITION_BLOCK} שלבים)")
+        if block in last_of and last_of[block] + 1 != level["level"] or block not in last_of and level["level"] != block * EDITION_BLOCK + 1:
+            raise CourseError(f"שלב {level['level']}: השלבים של מהדורה ממוספרים ברצף")
+        last_of[block] = level["level"]
+        key = (edition, " ".join(str(level.get("name") or "").split()))
+        if key in names:
+            raise CourseError(f"כבר יש שלב בשם {key[1]} במהדורה {edition}")
+        names.add(key)
     for level in doc.get("levels") or []:
         number = level.get("level")
         count = level.get("count")
@@ -206,7 +237,7 @@ def compile_course(doc: dict) -> Compiled:
     levels, lessons, categories, phrases, guessed = [], [], [], [], {}
     for level in doc["levels"]:
         number, written = level["level"], {lesson["n"]: lesson for lesson in level.get("lessons") or []}
-        levels.append({"id": str(number), "name": level["name"]})
+        levels.append({"id": str(number), "name": level["name"], "edition": edition_of(level)})
         for n in range(1, level["count"] + 1):
             lessons.append({"id": workbook.lesson_id(number, n), "name": f"שיעור {n + level.get('first', 1) - 1}",
                             "level": str(number), "n": n + level.get("first", 1) - 1,

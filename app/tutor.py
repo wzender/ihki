@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass, field
 
-from .phrases import CATEGORIES, LESSONS, PHRASES, on_serve
+from .phrases import CATEGORIES, LESSONS, PHRASES, on_serve, through
 from .workbook import LEX
 
 log = logging.getLogger("ihki.tutor")
@@ -235,7 +235,7 @@ def letters(text: str) -> str:
 def vocabulary(lesson: str) -> tuple[list[tuple[str, str, str]], frozenset[str]]:
     """What a student knows by the end of this lesson: the new words of it and of the lessons before it, as
     (Arabic, Hebrew letters, Hebrew), and every word form their sentences used (normalised, see `norm`)."""
-    upto = set(READY[:READY.index(lesson) + 1])
+    upto = set(through(lesson, READY))   # within the lesson's edition of the course
     learnt, forms = [], set()
     for p in PHRASES:
         if LESSON_OF.get(p["cat"]) not in upto:
