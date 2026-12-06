@@ -23,6 +23,10 @@ OPEN = """
 window.confirm=()=>true;
 await sleep(800); showManage(); await sleep(300);
 const tab=document.querySelector('#mModes [data-mode="course"]'); out.tabShown=!tab.hidden; tab.click();
+await until(()=>document.querySelector("#mCourse .course-editions button"),8000);
+out.editions=[...document.querySelectorAll("#mCourse .course-editions button")].map(b=>b.firstChild.textContent);
+out.treeBefore=!!document.querySelector("#mCourse .course-tree");   // the tab opens on its editions
+document.querySelector("#mCourse .course-editions button").click();
 await until(()=>document.querySelector("#mCourse .course-tree"),8000);
 out.levels=[...document.querySelectorAll("#mCourse .course-tree>details>summary")].length;
 out.closed=[...document.querySelectorAll("#mCourse .course-tree>details")].every(d=>!d.open);
@@ -153,3 +157,29 @@ def test_a_published_level_is_on_the_path(course_site):
     r = course_site("boss@x.com", PATH, width=1280)
     assert r["lessons"] == ["שיעור 19", "שיעור 20"] and r["levels"][-1] == "שלב ג"
     assert any("שלב ג" in h for h in r["heads"]), r["heads"]
+
+
+EMPTY = """
+window.confirm=()=>true;
+await sleep(800); showManage(); await sleep(300);
+document.querySelector('#mModes [data-mode="course"]').click();
+await until(()=>document.querySelector("#mCourse .course-edition-add form"),8000);
+const form=document.querySelector("#mCourse .course-edition-add form");
+form.closest("details").open=true; form.querySelector("input").value="ינואר 2027"; form.requestSubmit();
+const tabs=()=>[...document.querySelectorAll("#mCourse .course-editions button")];
+await until(()=>tabs().some(b=>/ינואר 2027/.test(b.textContent))&&document.querySelector("#mCourse .course-empty-edition"),8000);
+out.editions=tabs().map(b=>b.textContent);
+out.empty=document.querySelector("#mCourse .course-empty-edition").textContent;
+out.versions=!!document.querySelector("#mCourse .course-versions-card");
+const add=document.querySelector("#mCourse .course-level-add");
+out.addOpen=add.open; out.edition=add.querySelector('[aria-label="מהדורה"]').value;
+"""
+
+
+def test_an_edition_named_before_its_first_level_is_chosen_and_says_it_is_empty(course_site):
+    first = course_site("boss@x.com", OPEN, width=1280)
+    assert first["editions"] == ["פברואר 2026"] and not first["treeBefore"] and first["levels"] >= 2
+    r = course_site("boss@x.com", EMPTY, width=1280)
+    assert r["editions"] == ["פברואר 2026שלב א, שלב ב · 19/19 שיעורים כתובים", "ינואר 2027עוד אין שלבים"], r["editions"]
+    assert "עוד אין שלבים ושיעורים" in r["empty"] and r["addOpen"] and r["edition"] == "ינואר 2027" and r["versions"]
+    assert course_site.versions.course_draft()["document"]["editions"] == ["ינואר 2027"]

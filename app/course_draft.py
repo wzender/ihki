@@ -244,6 +244,24 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
             if count < written:
                 raise CourseError(f"שיעור {written} של {lv['name']} כתוב, ולכן השלב צריך לפחות {written} שיעורים")
             lv["count"] = count
+    elif kind == "add_edition":   # an edition named before its first level, so it can be chosen and filled
+        name = " ".join(str(op.get("edition") or "").split())
+        if not name:
+            raise CourseError("כתבו את שם המהדורה, למשל ינואר 2027")
+        if len(name) > course.MAX_EDITION:
+            raise CourseError(f"שם המהדורה ארוך מדי (עד {course.MAX_EDITION} תווים)")
+        if name in course.editions(new):
+            raise CourseError(f"כבר יש מהדורה בשם {name}")
+        new["editions"] = [*(new.get("editions") or []), name]
+    elif kind == "delete_edition":   # one with no level, e.g. a name typed wrong
+        name = " ".join(str(op.get("edition") or "").split())
+        if any(course.edition_of(lv) == name for lv in new["levels"]):
+            raise CourseError(f"במהדורה {name} יש שלבים. אפשר למחוק רק מהדורה ריקה")
+        if name not in (new.get("editions") or []):
+            raise CourseError(f"אין מהדורה בשם {name}")
+        new["editions"] = [e for e in new["editions"] if e != name]
+        if not new["editions"]:
+            del new["editions"]
     elif kind == "delete_level":
         lv = _level(new, op.get("level"))
         mine = [v for v in new["levels"] if course.edition_of(v) == course.edition_of(lv)]

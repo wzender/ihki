@@ -20,7 +20,7 @@ log = logging.getLogger("ihki.course_mcp")
 
 DRAFT_OPERATIONS = ("add_items", "update_item", "delete_items", "move_item", "replace_topic_items", "set_generator",
                     "add_topic", "update_topic", "delete_topic", "move_topic", "add_lesson", "add_level",
-                    "update_level", "delete_level")
+                    "update_level", "delete_level", "add_edition", "delete_edition")
 OPERATIONS = DRAFT_OPERATIONS + ("add_word",)
 STALE = "הטיוטה השתנתה מאז שהשינוי הוכן. הכינו אותו מחדש"
 INVALID = "האישור אינו תקף, פג תוקף, שייך למשתמש אחר או כבר נוצל."
@@ -39,10 +39,12 @@ CHANGE_HELP = (
     "lesson the level plans, written empty, then filled with add_topic); add_level {name, count, first?, edition?} (a new "
     "level after the last of its edition, e.g. {\"name\": \"שלב ג\", \"count\": 10}: its lessons are numbered on "
     "from that level's unless `first` says otherwise. The course has editions, versions taught to the classes that "
-    "started them: פברואר 2026 (levels 1-10) and, written again, דצמבר 2026. A level of another edition gives its "
-    "`edition`, e.g. {\"name\": \"שלב א\", \"count\": 10, \"edition\": \"דצמבר 2026\"}: a new edition's levels "
+    "started them: פברואר 2026 (levels 1-10) and later ones (get_course_outline lists them in `editions`). A level of another edition gives its "
+    "`edition`, e.g. {\"name\": \"שלב א\", \"count\": 10, \"edition\": \"ינואר 2027\"}: a new edition's levels "
     "get numbers of their own (11, 12...; lessons \"11.1\"...) and its lessons count from שיעור 1. Its learners see "
-    "\"שלב א\", the staff see it with its edition); update_level {level, name?, count?} (rename, or plan more "
+    "\"שלב א\", the staff see it with its edition); add_edition {edition} (names a new edition before its "
+    "first level, e.g. {\"edition\": \"ינואר 2027\"}, so the panel lists it; add_level with that edition fills it); "
+    "delete_edition {edition} (one that has no level); update_level {level, name?, count?} (rename, or plan more "
     "lessons); delete_level {level} (the last level of an edition, while it has no written lesson); "
     "add_word {word (Arabic letters), tr (Hebrew letters, pointed), meaning}. An item's Arabic is written in Arabic "
     "letters (ar) or in Hebrew letters (tr), one of them; a word in Hebrew letters the course's dictionary does not "
@@ -110,7 +112,8 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
             doc = row["document"] if row else store._published_doc()
             return {"ok": True, "of": "draft" if row else "published",
                     "draft": {"number": row["number"], "updated_at": row["updated_at"]} if row else None,
-                    "published_number": store.number, "levels": course_store.outline(doc, level)}
+                    "published_number": store.number, "editions": course.editions(doc),
+                    "levels": course_store.outline(doc, level)}
         return await guarded(run)
 
     @tool(description=("One topic of the course's workbook with its items: each item's id (refer to items by it), "

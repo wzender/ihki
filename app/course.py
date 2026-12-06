@@ -60,6 +60,16 @@ def edition_of(level: dict) -> str:
     return " ".join(str(level.get("edition") or "").split()) or DEFAULT_EDITION
 
 
+def editions(doc: dict) -> list[str]:
+    """The course's editions, in order: those its levels name, then those announced (`editions`) before any level of
+    theirs is written, such as a new workbook still being typed in."""
+    out = []
+    for name in [edition_of(lv) for lv in doc.get("levels") or []] + list(doc.get("editions") or []):
+        if name not in out:
+            out.append(name)
+    return out
+
+
 def cat_of(level: int, n: int, tid: str) -> str:
     return f"l{workbook.lesson_id(level, n)}-{tid}"
 
@@ -168,6 +178,10 @@ def validate(doc: dict) -> None:
     if not numbers or numbers[0] != 1 or any(not isinstance(n, int) or isinstance(n, bool) for n in numbers) \
             or any(b <= a for a, b in zip(numbers, numbers[1:])):
         raise CourseError("השלבים צריכים להיות ממוספרים בסדר עולה, מ-1")
+    announced = doc.get("editions", [])
+    if not isinstance(announced, list) or any(not isinstance(e, str) or not " ".join(e.split()) or e != " ".join(e.split())
+                                              or len(e) > MAX_EDITION for e in announced) or len(set(announced)) != len(announced):
+        raise CourseError(f"רשימת המהדורות אינה תקינה (שמות שונים, עד {MAX_EDITION} תווים)")
     blocks: dict[int, str] = {}   # each edition's levels in a block of numbers of their own
     names: set[tuple[str, str]] = set()
     last_of: dict[int, int] = {}

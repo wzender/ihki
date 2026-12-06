@@ -58,6 +58,7 @@ from . import push as pushes
 from .phrases import (CATEGORIES, COURSE_FIRST_ID, GAMES, LESSONS, LEVELS, PHRASES, bank_of as phrases_bank, on_serve,
                       phrase_by_id, public_phrases)
 from . import course_store as course_versions
+from .course import editions as course_editions
 from .prompt_tts import ENGINES, PromptTTSUnavailable, hebrew_mp3
 from .model_settings import CREATE_MODEL_SETTINGS, build as build_model_config, clean as clean_model_settings, describe as describe_model_settings
 from .models import (POWSM_ONNX_REPO, availability as model_availability, catalog as model_catalog,
@@ -4450,10 +4451,11 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         store = course_store_of()
         doc, row = course_call(store.working)
         tree = course_versions.outline(doc)
+        eds = course_editions(doc)
         if row is None:
-            return {"draft": None, "outline": tree}
+            return {"draft": None, "outline": tree, "editions": eds}
         return {"draft": {"number": row["number"], "updated_at": row["updated_at"], "created_by": row.get("created_by"),
-                          "outline": tree}, "outline": tree}
+                          "outline": tree}, "outline": tree, "editions": eds}
 
     @app.get("/api/course/topic")
     def course_topic(cat: str, of: str = "draft", a: SupabaseAuth = Depends(course_editor)):

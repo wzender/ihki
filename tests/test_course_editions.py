@@ -106,3 +106,25 @@ def test_a_published_edition_gets_its_own_digital_library_and_class_collections(
         assert feb_words and not feb_words & {ar for ar, _, _ in learnt}
         public = {n["id"]: n for n in library.public_sections()}
         assert public["ed11"]["digital"] and public["digital"]["digital"]
+
+
+def test_an_edition_is_named_before_its_first_level_and_filled_by_add_level(doc):
+    new, _ = apply(doc, {"op": "add_edition", "edition": "  ינואר   2027 "})
+    assert new["editions"] == ["ינואר 2027"] and course.editions(new) == ["פברואר 2026", "ינואר 2027"]
+    assert course.compile_course(new).levels == course.compile_course(doc).levels   # learners see no change
+    with pytest.raises(CourseError):
+        apply(new, {"op": "add_edition", "edition": "ינואר 2027"})
+    with pytest.raises(CourseError):
+        apply(new, {"op": "add_edition", "edition": "פברואר 2026"})
+    filled, _ = apply(new, {"op": "add_level", "name": "שלב א", "count": 10, "edition": "ינואר 2027"})
+    assert course.editions(filled) == ["פברואר 2026", "ינואר 2027"] and filled["levels"][-1]["level"] == 11
+    with pytest.raises(CourseError):   # it has a level now
+        apply(filled, {"op": "delete_edition", "edition": "ינואר 2027"})
+    gone, _ = apply(new, {"op": "delete_edition", "edition": "ינואר 2027"})
+    assert "editions" not in gone and course.editions(gone) == ["פברואר 2026"]
+
+
+def test_a_broken_list_of_editions_is_refused(doc):
+    for bad in ("ינואר 2027", ["ינואר 2027", "ינואר 2027"], [""], ["x" * 41]):
+        with pytest.raises(CourseError):
+            course.validate({**doc, "editions": bad})
