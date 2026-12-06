@@ -1031,9 +1031,7 @@ body.driving .mic::before{display:none} body.driving .mic-zone.two{display:flex}
 #denied button{display:block;margin:12px auto 0;font:600 16px/1 var(--f-body);padding:10px 22px;border-radius:10px;border:1px solid #4B6A2C;background:#fff;color:#4B6A2C;cursor:pointer}
 /* The teacher's panel (its parts are styled further down: the class tabs, the figures, the lessons, the students). */
 body:not(.manage) #manage,body.lab #manage,body:not(.lab) #lab,body.manage #wrap>header,body.manage #path,body.manage #today,body.manage #toNow,body.manage #practice,body:not(.home) #toManage{display:none}
-body.lab #wrap,body.manage #wrap:has(#manage.access){max-width:none}
-body.manage #wrap:has(#manage.models){max-width:1120px}
-body.manage #wrap:has(#manage.course){max-width:1360px}
+body.lab #wrap,body.manage #wrap{max-width:none}   /* the panel takes the whole width of a computer's screen, every tab of it */
 body.manage #manage{width:100%;max-width:none}
 .mtitle{font:400 24px/1 var(--f-display);margin:0}
 #mState.setup{padding:10px 12px;border:1px solid var(--sumac);border-radius:10px;color:var(--ink)}
@@ -1284,7 +1282,7 @@ body.manage #manage{width:100%;max-width:none}
 .access-toast.on{opacity:1;transform:none}.access-toast.bad{background:var(--sumac);color:#fff}
 @media (prefers-reduced-motion:reduce){.access-table .access-cell.saving,.access-table .access-cell.saving::after{animation:none}}.access-table .access-cell:focus-visible{outline:2px solid var(--olive)}
 .access-table td.own .access-cell{box-shadow:inset 0 0 0 2px currentColor}   /* set by hand for this account */
-#mModes{grid-template-columns:repeat(6,1fr)}
+#mModes{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 .course-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:12px;align-items:start}
 .course-split:has(>:only-child){grid-template-columns:minmax(0,640px)}
 @media(max-width:800px){.course-split{grid-template-columns:1fr}}
