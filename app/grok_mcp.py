@@ -293,6 +293,11 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                       "is in no class (one opened with a typo) with prepare_user_delete and publish_user_delete, only "
                       "after the manager confirms the shown preview; a class's digital-library sections "
                       "are set with prepare_teacher_change operation set_class_library_sections. "
+                      "The Arabic course has editions (each stage in list_teacher_options and "
+                      "list_class_content_collections names its `edition`, e.g. פברואר 2026, ינואר 2027): a class "
+                      "studies one. Before creating an Arabic class, or giving one another stage, ask the teacher "
+                      "which edition it studies whenever there is more than one, and choose only that edition's "
+                      "stages; never pick an edition for them. "
                       "A learner feature (each game, יאללה נדבר, practice, path, every lesson or library section) is "
                       "turned on or off for whole tiers with list_feature_access, prepare_feature_access_change and "
                       "publish_feature_access_change; what a tier has is always what list_feature_access says. "
@@ -755,7 +760,8 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
             return {"ok": False, "error": str(exc), "classes": []}
 
     @tool(description=("List stable curriculum stage or collection identifiers assignable in the current "
-                              "manager's subject scope. Assignment snapshots the collection's current content ids."),
+                              "manager's subject scope. Assignment snapshots the collection's current content ids. An Arabic "
+                              "stage names its course `edition`; a class studies one edition."),
                  structured_output=True)
     async def list_class_content_collections() -> dict[str, Any]:
         current = actor()
@@ -1007,6 +1013,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                     subjects = {row.get("subject") for row in rows}
                     collections = [{"id": str(item["id"]), "name": str(item["name"]),
                                     "subject": str(item["subject"]),
+                                    **({"edition": item["edition"]} if item.get("edition") else {}),
                                     "content_count": len(item.get("content_ids") or []),
                                     "assignment_behavior": "snapshot_current_content"}
                                    for item in content_collections() if item.get("subject") in subjects]
@@ -1093,11 +1100,18 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                         except (AuthUnavailable, AssertionError, AttributeError) as exc:
                             raise teacher_operations.TeacherOperationError(
                                 f"ספריית הסרטונים היומיים אינה זמינה: {exc}") from exc
-                    return teacher_operations.prepare_class(
+                    try:   # a class studies one edition of the course
+                        edition = class_management.edition_of(content_ids, content_collections())
+                    except class_management.ClassManagementError as exc:
+                        raise teacher_operations.TeacherOperationError(str(exc), code="class_mixes_editions") from exc
+                    plan = teacher_operations.prepare_class(
                         store, current, operation, class_id=class_id, name=name, subject=subject,
                         students=students, teachers=teachers, content_ids=content_ids, homeworks=homeworks,
                         dailies=dailies, email=email, nickname=nickname, library_sections=library_sections,
                         meetings=meetings, topic_lessons=topic_map or None, daily_video_ids=daily_ids)
+                    if edition and isinstance(plan.get("preview"), dict):
+                        plan["preview"]["edition"] = edition
+                    return plan
                 return teacher_operations.prepare_content(
                     store, current, operation, item_id=item_id, title=title, url=url, level=level,
                     lesson=lesson, lines=lines, voices=voices, pos=pos, ord=ord,

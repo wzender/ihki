@@ -109,12 +109,12 @@ class UnavailableAuth(LibraryAuth):
         raise AuthUnavailable("offline")
 
 
-def connector(auth=None, clock=None, actor=None, live=None):
+def connector(auth=None, clock=None, actor=None, live=None, collections=None):
     clock = clock or Clock()
     host = SimpleNamespace(state=SimpleNamespace(auth=auth, video_link=video_link, scorer=object(), tts=None,
         mcp_build_info={"version": "test", "revision": "abc"},
         initial_class_lessons={"ערבית": "1", "מתמטיקה": "linear-functions"},
-        class_content_collections=[
+        class_content_collections=collections or [
             {"id": "arabic-stage-1", "name": "שלב א", "subject": "ערבית", "content_ids": ["1", "2"]},
             {"id": "arabic-stage-2", "name": "שלב ב", "subject": "ערבית", "content_ids": ["2.1", "2.2"]},
             {"id": "math-unit-f", "name": "יסודות", "subject": "מתמטיקה", "content_ids": ["f"]}],
@@ -553,6 +553,30 @@ def test_every_class_local_operation_round_trips_through_prepare_publish():
     ]:
         round_trip(arguments)
     assert [row["name"] for row in auth.class_rows] == ["חדשה"]
+
+
+def test_a_class_made_in_a_chat_studies_one_edition_named_in_its_preview():
+    admin = {"id": "admin-1", "email": "admin@example.com", "roles": ["admin"],
+             "subject": "ערבית", "permissions": ["management.access"]}
+    auth = LibraryAuth()
+    auth.class_rows = []
+    editions = [
+        {"id": "arabic-stage-1", "name": "שלב א · פברואר 2026", "subject": "ערבית", "edition": "פברואר 2026", "content_ids": ["1", "2"]},
+        {"id": "arabic-stage-11", "name": "שלב א · ינואר 2027", "subject": "ערבית", "edition": "ינואר 2027", "content_ids": ["11.1"]}]
+    server, _ = connector(auth, actor=admin, collections=editions)
+    listed = call(server, "list_teacher_options")["collections"]
+    assert [(c["id"], c["edition"]) for c in listed] == [("arabic-stage-1", "פברואר 2026"), ("arabic-stage-11", "ינואר 2027")]
+    assert [c["edition"] for c in call(server, "list_class_content_collections")["collections"]] == ["פברואר 2026", "ינואר 2027"]
+    mixed = call(server, "prepare_teacher_change", {"operation": "create_class", "name": "מעורבת", "content_ids": ["1", "11.1"]})
+    assert mixed["ok"] is False and "מהדורה אחת" in mixed["error"]
+    mixed = call(server, "prepare_class_change", {"operation": "create_class", "name": "מעורבת",
+                                                  "content_collection_ids": ["arabic-stage-1", "arabic-stage-11"]})
+    assert mixed["ok"] is False and "מהדורה אחת" in mixed["error"]
+    made = call(server, "prepare_teacher_change", {"operation": "create_class", "name": "ינואר", "content_ids": ["11.1"]})
+    assert made["ok"] and made["preview"]["edition"] == "ינואר 2027"
+    made = call(server, "prepare_class_change", {"operation": "create_class", "name": "ינואר ב",
+                                                 "content_collection_ids": ["arabic-stage-11"]})
+    assert made["ok"] and made["edition"] == "ינואר 2027"
 
 
 def test_monitoring_tools_are_scoped_read_only_and_privacy_preserving():

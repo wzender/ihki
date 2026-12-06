@@ -42,9 +42,23 @@ def available_collections(actor: dict, collections: list[dict[str, Any]]) -> lis
     subject = str(actor.get("subject") or "").strip()
     developer = "developer" in actor.get("roles", ())
     return [{"id": str(item["id"]), "name": str(item["name"]), "subject": str(item["subject"]),
+             **({"edition": item["edition"]} if item.get("edition") else {}),
              "content_count": len(item.get("content_ids") or []),
              "assignment_behavior": "snapshot_current_content"}
             for item in collections if developer or (subject and item.get("subject") == subject)]
+
+
+def edition_of(content_ids: list[str] | None, collections: list[dict[str, Any]]) -> str:
+    """The one course edition a class's lessons belong to ("" when they name none, or the course has one edition).
+    A class studies one edition, as the panel's new-class wizard asks: lessons of two are refused."""
+    wanted = {str(item) for item in content_ids or []}
+    editions = [item["edition"] for item in collections
+                if item.get("edition") and wanted & {str(c) for c in item.get("content_ids") or []}]
+    found = list(dict.fromkeys(editions))
+    if len(found) > 1:
+        raise ClassManagementError(f"כיתה לומדת במהדורה אחת של הקורס, וכאן נבחרו שיעורים מכמה מהדורות: {', '.join(found)}. "
+                                   "שאלו את המורה באיזו מהדורה הכיתה לומדת, ובחרו רק את השלבים שלה")
+    return found[0] if found and len({item.get("edition") for item in collections if item.get("edition")}) > 1 else ""
 
 
 def _select_collections(actor: dict, subject: str, collection_ids: list[str] | None,
@@ -248,6 +262,7 @@ def prepare(auth: SupabaseAuth, actor: dict, operation: str, *, class_id: int | 
             selected, content_ids = [], []
         else:
             selected, content_ids = _select_collections(actor, clean_subject, collection_ids, collections or [])
+        edition = edition_of(content_ids, collections or [])
         _unique(visible_classes(auth, actor, fresh=True), clean_name)
         emails, nicknames = [], {}
         for student in students or []:
@@ -262,6 +277,7 @@ def prepare(auth: SupabaseAuth, actor: dict, operation: str, *, class_id: int | 
         return {"operation": operation, "name": clean_name, "subject": clean_subject,
                 "emails": sorted(emails), "nicknames": nicknames,
                 "selected_collections": selected, "content_ids": content_ids,
+                **({"edition": edition} if edition else {}),
                 **({"library_sections": sections,
                     "library_sections_names": [library.label(item) for item in sections]} if sections else {}),
                 "assignment_behavior": "snapshot_current_content"}

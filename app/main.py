@@ -699,6 +699,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                                        SUBJECT_LABELS["math"]: algebra9()["units"][0]["id"]}
         state.class_content_collections = [
             {"id": f"arabic-stage-{level['id']}", "name": staff_level_name(level), "subject": SUBJECT_LABELS["arabic"],
+             "edition": level.get("edition") or "",
              "content_ids": [lesson["id"] for lesson in LESSONS if lesson["level"] == level["id"]]}
             for level in LEVELS
         ] + [

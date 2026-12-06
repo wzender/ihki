@@ -145,3 +145,25 @@ def test_stale_plan_and_unavailable_storage_fail_safely():
 
     with pytest.raises(ClassStorageUnavailable):
         public_classes(Offline(), ADMIN)
+
+
+EDITIONS = [
+    {"id": "arabic-stage-1", "name": "שלב א · פברואר 2026", "subject": "ערבית", "edition": "פברואר 2026", "content_ids": ["1", "2"]},
+    {"id": "arabic-stage-11", "name": "שלב א · ינואר 2027", "subject": "ערבית", "edition": "ינואר 2027", "content_ids": ["11.1", "11.2"]},
+    {"id": "arabic-stage-12", "name": "שלב ב · ינואר 2027", "subject": "ערבית", "edition": "ינואר 2027", "content_ids": ["12.1"]},
+]
+
+
+def test_a_class_studies_one_edition_and_its_preview_names_it():
+    auth = ClassAuth()
+    assert [item["edition"] for item in available_collections(ADMIN, EDITIONS)] == ["פברואר 2026", "ינואר 2027", "ינואר 2027"]
+    plan = prepare(auth, ADMIN, "create_class", name="ינואר", initial_lessons=INITIAL,
+                   collection_ids=["arabic-stage-11", "arabic-stage-12"], collections=EDITIONS)
+    assert plan["edition"] == "ינואר 2027" and plan["content_ids"] == ["11.1", "11.2", "12.1"]
+    apply(auth, ADMIN, plan, initial_lessons=INITIAL, collections=EDITIONS)
+    with pytest.raises(ClassManagementError, match="מהדורה אחת"):
+        prepare(auth, ADMIN, "create_class", name="מעורבת", initial_lessons=INITIAL,
+                collection_ids=["arabic-stage-1", "arabic-stage-11"], collections=EDITIONS)
+    one = prepare(auth, ADMIN, "create_class", name="רגילה", initial_lessons=INITIAL,   # one edition: nothing to name
+                  collection_ids=["arabic-stage-1"], collections=COLLECTIONS)
+    assert "edition" not in one
