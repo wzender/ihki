@@ -1120,8 +1120,12 @@ body.manage #manage{width:100%;max-width:none}
 #minervaWords .ipa{white-space:normal;overflow-wrap:anywhere}
 .minerva-excluded{opacity:.65;text-decoration:line-through}
 .lab-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-#labModes{grid-template-columns:repeat(5,1fr)}
-#lab:not(.quick) #labQuick,#lab:not(.test) #labTest,#lab:not(.record) #labRecord,#lab:not(.flags) #labFlags,#lab:not(.minerva) #labMinerva,#lab:not(.results) #labResults{display:none}
+#labModes{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.lab-stories{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.lab-stories button{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;font:600 15px/1.3 var(--f-body)}
+.lab-stories button:hover{border-color:var(--olive)}.lab-stories button:focus-visible{outline:2px solid var(--olive)}
+.lab-stories small{font:500 12.5px/1.3 var(--f-body);color:var(--muted)}
+#lab:not(.quick) #labQuick,#lab:not(.test) #labTest,#lab:not(.record) #labRecord,#lab:not(.flags) #labFlags,#lab:not(.minerva) #labMinerva,#lab:not(.stories) #labStories,#lab:not(.results) #labResults{display:none}
 #labQuick,#labTest,#labRecord,#labFlags,#labMinerva,#labResults{display:flex;flex-direction:column;gap:12px;min-width:0}
 #labList,#labFlagList,#wzList{display:flex;flex-direction:column;gap:10px}
 .wz-bar{flex-basis:100%;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
@@ -2273,7 +2277,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <div class="roundbar"><h1 class="mtitle" id="labTitle">מעבדה</h1><span class="sep"></span><button class="btn" id="labManage">ניהול</button><button class="btn primary" id="labPractice">לתרגול</button></div>
     <p class="sub">רשימה קבועה של הברות ומילים קצרות, שכל אחת בודקת הגה אחד. כל דובר מקריא אותה פעם אחת. אומרים נכון, או בוחרים מראש את ההגה שבו תיעשה טעות מכוונת. כל הקלטה נשמרת עם התווית שלה, ומהן נמדד זיהוי הפונמות: כמה פעמים הגה שנאמר נכון סומן כטעות, וכמה טעויות מכוונות לא נתפסו.</p>
     <div class="sub" id="labState" aria-live="polite"></div>
-    <div class="modes" id="labModes" role="tablist" aria-label="מעבדה"><button role="tab" data-mode="quick">בדיקה<small>10 שאלות · 3 מודלים</small></button><button role="tab" data-mode="test">מבחן מלא<small>הקלטת כל הרשימה</small></button><button role="tab" data-mode="record">הקלטה<small>פריט בודד, עם טעויות</small></button><button role="tab" data-mode="flags">דיווחים<small>הרצה מחדש של דיווחי ציון</small></button><button role="tab" data-mode="minerva">מינרווה<small>סרטונים ודיבור ילידי</small></button><button role="tab" data-mode="results">תוצאות<small>זיהוי לפי הגה</small></button></div>
+    <div class="modes" id="labModes" role="tablist" aria-label="מעבדה"><button role="tab" data-mode="quick">בדיקה<small>10 שאלות · 3 מודלים</small></button><button role="tab" data-mode="test">מבחן מלא<small>הקלטת כל הרשימה</small></button><button role="tab" data-mode="record">הקלטה<small>פריט בודד, עם טעויות</small></button><button role="tab" data-mode="flags">דיווחים<small>הרצה מחדש של דיווחי ציון</small></button><button role="tab" data-mode="minerva">מינרווה<small>סרטונים ודיבור ילידי</small></button><button role="tab" data-mode="stories">סיפורים<small>מינרווה כתרגול</small></button><button role="tab" data-mode="results">תוצאות<small>זיהוי לפי הגה</small></button></div>
     <div id="labQuick">
       <div class="card wz-head">
         <h2>בדיקה מהירה לדוברי עברית</h2>
@@ -2326,6 +2330,13 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
         <div class="lab-actions"><button class="btn primary" id="labRerun">הרצה מחדש של כל הדיווחים</button><span class="sub" id="labFlagsState" aria-live="polite"></span></div>
       </div>
       <div id="labFlagList"></div>
+    </div>
+    <div id="labStories">
+      <div class="card"><h2>סיפורי מינרווה כתרגול</h2>
+        <p class="sub">כל סרטון של מינרווה כתרגיל סיפור, כמו סיפור בשיעור: המשפטים לפי הסדר, עם ההגייה של הסרטון. מופיע רק במעבדה, והציונים לא נשמרים בהתקדמות ובסטטיסטיקה.</p>
+        <span class="sub" id="labStoriesState" aria-live="polite"></span>
+        <ul class="lab-stories" id="labStoryList"></ul>
+      </div>
     </div>
     <div id="labMinerva">
       <div class="card">
@@ -3201,7 +3212,7 @@ async function drawClassWeek(page){
   const more=page.querySelector(".focus-more"); if(more) more.before(card); else page.append(card);
 }
 function syncHomeLabels(){   // the ways back say where they lead
-  const to=document.body.dataset.view==="home"&&focusOn()?"חזרה לדף הבית":"חזרה למסלול", btn=$("homeBtn");
+  const to=typeof labStoryBack!=="undefined"&&labStoryBack?"חזרה למעבדה":document.body.dataset.view==="home"&&focusOn()?"חזרה לדף הבית":"חזרה למסלול", btn=$("homeBtn");
   if(btn.lastChild&&btn.lastChild.nodeType===3) btn.lastChild.textContent=" "+to;
   $("dailyClose").textContent=focusOn()?"חזרה לדף הבית":"חזרה למסלול";
 }
@@ -5865,6 +5876,10 @@ function showPath(){   // back to the path: whatever the card was reading, playi
   if(daily){ daily=null; shortRun=false; startCat(); }   // a daily session that was left: the card is the last topic's again
   else drawPath();
   if(pushMoment){ pushMoment=false; askPushSoon(); }   // back home after a win: the moment to offer the morning reminder
+  if(labStoryBack){   // a Minerva story was opened from the lab: back there, and nothing of it stays in the lists
+    labStoryBack=false; LAB_CATS=[]; PHRASES=PHRASES.filter(p=>!String(p.cat).startsWith("minerva-")); useLessons(MY_LESSONS);
+    syncHomeLabels(); showLab();
+  }   // a Minerva story was opened from the lab: back there
 }
 $("homeBtn").onclick=showPath;
 $("gameBack").onclick=showPath;
@@ -11298,15 +11313,41 @@ async function showLab(){
   labMode(store.get("ihki.labMode","test"));
 }
 function labMode(mode){
-  if(!["quick","test","record","flags","minerva","results"].includes(mode)) mode="quick";
+  if(!["quick","test","record","flags","minerva","stories","results"].includes(mode)) mode="quick";
   store.set("ihki.labMode",mode);
   for(const b of $("labModes").children) b.setAttribute("aria-selected",b.dataset.mode===mode?"true":"false");
-  for(const m of ["quick","test","record","flags","minerva","results"]) $("lab").classList.toggle(m,m===mode);
+  for(const m of ["quick","test","record","flags","minerva","stories","results"]) $("lab").classList.toggle(m,m===mode);
   if(mode==="quick") drawQuickQuiz();
   if(mode==="test"){ drawWizard(); loadTtsVoices(); }
   if(mode==="flags"&&!labFlags) loadLabFlags();
   if(mode==="minerva") loadMinerva();
+  if(mode==="stories") loadLabStories();
   if(mode==="results") loadLabResults();
+}
+/* The Minerva stories as practice (GET /api/lab/minerva-stories): each a story topic the lab alone has. A story's
+   sentences join the page's only when it is opened, so the path, the dictionary and the counts never hold them; its
+   topic is the lab's (LAB_CATS, beside the student's topics), and leaving the practice comes back here. */
+let LAB_STORIES=null, LAB_CATS=[], labStoryBack=false;
+async function loadLabStories(){
+  const st=$("labStoriesState"), list=$("labStoryList");
+  if(!LAB_STORIES){ st.textContent="טוען…";
+    try{ const r=await api("/api/lab/minerva-stories"); if(!r.ok) throw new Error(r.status); LAB_STORIES=await r.json(); }
+    catch(e){ st.textContent="לא ניתן לטעון את הסיפורים: "+e.message; return; } }
+  st.textContent=`${LAB_STORIES.categories.length} סיפורים · ${LAB_STORIES.phrases.length} משפטים`;
+  list.replaceChildren();
+  for(const c of LAB_STORIES.categories){
+    const mine=LAB_STORIES.phrases.filter(p=>p.cat===c.id), done=mine.filter(p=>best[p.id]!=null).length;
+    const li=document.createElement("li"), b=mark("",c.name,"button");
+    b.append(mark("",`${c.lines} משפטים`+(done?` · תורגלו ${done}`:""),"small"));
+    b.onclick=()=>openLabStory(c,mine); li.append(b); list.append(li);
+  }
+}
+function openLabStory(c,lines){
+  const ids=new Set(lines.map(p=>p.id));
+  PHRASES=[...PHRASES.filter(p=>!ids.has(p.id)),...lines];
+  LAB_CATS=[c];
+  useLessons(MY_LESSONS);
+  labStoryBack=true; $("labPractice").click(); pickCat(c.id); syncHomeLabels();
 }
 for(const b of $("labModes").children) b.onclick=()=>labMode(b.dataset.mode);
 
@@ -12222,7 +12263,7 @@ $("labNext").onclick=()=>{ const k=LAB.items.findIndex(x=>x.id===labAt); labOpen
 
 function useLessons(ids){   // the path shows these lessons only (null: every one)
   LESSONS=ALL_LESSONS.filter(l=>!ids||ids.includes(l.id)); if(!LESSONS.length) LESSONS=ALL_LESSONS;
-  CATS=ALL_CATS.filter(c=>LESSONS.some(l=>l.id===c.lesson));   // none when every lesson of the student's is still to come
+  CATS=[...ALL_CATS.filter(c=>LESSONS.some(l=>l.id===c.lesson)),...(typeof LAB_CATS!=="undefined"?LAB_CATS:[])];   // none when every lesson of the student's is still to come; and a Minerva story opened in the lab
   const said=c=>PHRASES.some(p=>p.cat===c.id&&p.listed!==false);   // a topic with sentences to say: not new words, pairs or writing
   if(CATS.length&&!CATS.some(c=>c.id===cat&&said(c))) cat=(CATS.find(said)||CATS[0]).id;   // e.g. the last topic was a game
 }

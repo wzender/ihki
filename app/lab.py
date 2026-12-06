@@ -160,6 +160,26 @@ def minerva_metadata() -> tuple[dict, ...]:
     return tuple(videos)
 
 
+# The Minerva stories as practice, for the lab only: each video a story topic ("minerva-<n>", in the file's order), its
+# lines its sentences, read as the video says them (the reviewed Arabic and expected phones). Their ids are a range of
+# their own, past the teachers' texts': MINERVA_BASE + n * MINERVA_SPAN + line.
+MINERVA_BASE, MINERVA_SPAN = 50_000_000, 1000
+
+
+@lru_cache(maxsize=1)
+def minerva_stories() -> tuple[tuple[dict, ...], dict[int, dict]]:
+    """(the stories as topics: id, name, lines; {phrase id: phrase} of their lines as the scorer takes a phrase)."""
+    topics, bank = [], {}
+    for n, video in enumerate(minerva_metadata(), 1):
+        cat = f"minerva-{n}"
+        topics.append({"id": cat, "name": video["title"], "video": video["id"], "lines": len(video["segments"])})
+        for segment in video["segments"]:
+            bank[MINERVA_BASE + n * MINERVA_SPAN + segment["line"]] = {
+                "cat": cat, "key": segment["item"], "he": segment["he"], "tr": segment["tr"], "seq": segment["line"],
+                "variants": [(segment["ar"], segment["ipa"])]}
+    return tuple(topics), bank
+
+
 def minerva_segments() -> dict[str, dict]:
     """Reviewed Minerva segments by their persisted lab item key."""
     return {segment["item"]: segment for video in minerva_metadata() for segment in video["segments"]}

@@ -932,6 +932,12 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
     def phrase_of(phrase_id: int, user: dict | None = None) -> dict:
         """A phrase of the bank, or a line of a teacher's text; 404 for any other id. A manager previewing the course's
         draft gets the draft's phrase, so that a sentence only the draft has is spoken and scored too."""
+        if phrase_id >= lab.MINERVA_BASE:   # a line of a Minerva story: practised in the lab only
+            need(user, "lab.access")
+            phrase = lab.minerva_stories()[1].get(phrase_id)
+            if phrase is None:
+                raise HTTPException(404, "unknown phrase")
+            return phrase
         draft = preview_of(user)
         if draft is not None and phrase_id < TEXT_BASE:
             phrase = next((p for p in draft.phrases if p["id"] == phrase_id), None) or phrase_by_id(phrase_id)
@@ -2286,6 +2292,16 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         return {**lab.benchmark(samples, reports=reports), "speakers": speakers, "model": MODEL_ID,
                 "version": build_version(), "samples": [s["id"] for s in samples if s.get("audio")],
                 "recordings": recordings}
+
+    @app.get("/api/lab/minerva-stories")
+    def lab_minerva_stories(a: SupabaseAuth = Depends(lab_only)):
+        """The Minerva stories as story topics to practise, as /api/texts gives a text's: "categories" (id, name,
+        story, lab, video: the YouTube id, lines) and "phrases" (id, cat, he, tr, ar, ar_pointed, seq). A recording of
+        them is scored as any sentence and kept nowhere: they are not the course's."""
+        topics, bank = lab.minerva_stories()
+        return {"categories": [{**t, "story": True, "lab": True} for t in topics],
+                "phrases": [{"id": i, "cat": p["cat"], "he": p["he"], "tr": p["tr"], "ar": p["variants"][0][0],
+                             "ar_pointed": point_arabic(*p["variants"][0]), "seq": p["seq"]} for i, p in bank.items()]}
 
     @app.get("/api/lab/minerva")
     def lab_minerva(a: SupabaseAuth = Depends(lab_only)):
@@ -5284,7 +5300,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             return {"error": "too_short", "message": "לא נשמע דיבור. נסו שוב, קרוב יותר למיקרופון."}
         refs = app.state.refs.get(phrase_id, phrase) if app.state.refs else []
         result = app.state.scorer.score(wav, phrase, refs, diagnostics=bool(user and user["teacher"]))
-        if user and result.get("score") is not None:   # the student's progress; sent after the answer
+        if user and result.get("score") is not None and not phrase["cat"].startswith("minerva-"):   # the student's progress; sent after the answer (a Minerva story is the lab's: not kept)
             issues = [{"word": wi, "expected": p["ipa"], "heard": p.get("heard") or "_", "score": round(p["score"])}
                       for wi, word in enumerate(result.get("words", [])) for p in word.get("phonemes", []) if p.get("flagged")]
             attempt_id = str(uuid.uuid4())

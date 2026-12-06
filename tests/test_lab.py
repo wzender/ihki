@@ -470,3 +470,35 @@ def test_imported_lab_line_reconstructs_its_phrase_outside_the_fixed_list():
     assert phrase == {"cat": "lab", "key": "minerva:video:01", "he": "מינרווה",
                       "variants": [("حال", "ħ aː l")]}
     assert sample_phrase({"id": 8, "item": "removed-item"}) is None
+
+
+def test_minerva_stories_are_lab_practice_only():
+    from fastapi.testclient import TestClient
+
+    from app.lab import MINERVA_BASE
+    from app.main import create_app
+
+    auth, teacher, student = FakeAuth(), {"Authorization": "Bearer teacher"}, {"Authorization": "Bearer student"}
+    auth.recorded = []
+    auth.record = lambda token, row: auth.recorded.append(row)
+    auth.log_event = lambda *a, **k: None
+
+    class Scorer:   # any line of any story: the scoring itself is tested elsewhere
+        def score(self, wav, phrase, refs, diagnostics=False):
+            return {"score": 80, "words": []}
+
+    with TestClient(create_app(Scorer(), NoTTS(), auth=auth)) as c:
+        assert c.get("/api/lab/minerva-stories", headers=student).status_code == 403
+        d = c.get("/api/lab/minerva-stories", headers=teacher).json()
+        assert d["categories"] and all(cat["story"] and cat["lab"] for cat in d["categories"])
+        first = d["categories"][0]
+        lines = [p for p in d["phrases"] if p["cat"] == first["id"]]
+        assert len(lines) == first["lines"] and all(p["id"] >= MINERVA_BASE and p["ar"] and p["tr"] for p in lines)
+        assert [p["seq"] for p in lines] == sorted(p["seq"] for p in lines)   # the video's order
+        # Never in the students' lists.
+        assert not any(p["cat"].startswith("minerva-") for p in c.get("/api/phrases", headers=student).json()["phrases"])
+        wav = {"audio": ("a.wav", tone_wav(), "audio/wav")}
+        assert c.post("/api/score", headers=student, data={"phrase_id": lines[0]["id"]}, files=wav).status_code == 403
+        scored = c.post("/api/score", headers=teacher, data={"phrase_id": lines[0]["id"]}, files=wav)
+        assert scored.status_code == 200 and "attempt_id" not in scored.json()
+        assert auth.recorded == []   # a lab story is never the teacher's own progress
