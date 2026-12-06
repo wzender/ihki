@@ -9327,7 +9327,7 @@ function drawCourseEditions(box){
 }
 function drawCourseTree(box){
   const on=shownEdition();
-  const card=mark("card course-tree",""); card.append(mark("",`השיעורים · ${on}`,"h2")); box.append(card);
+  const card=mark("card course-tree",""); card.append(mark("","השיעורים","h2")); box.append(card);
   const levels=COURSE_TAB.outline.filter(v=>v.edition===on);
   if(!levels.length){
     card.append(mark("course-empty-edition",`במהדורה ${on} עוד אין שלבים ושיעורים. הוסיפו את השלב הראשון שלה ("➕ שלב חדש" למטה), או בקשו מגרוק להכניס אותה מה-PDF.`,"p"));
