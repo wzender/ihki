@@ -14,8 +14,9 @@ def course_site(monkeypatch, tmp_path, served):
     auth = DraftAuth()
     s = store(auth, tmp_path)
     s.load()
-    for run in serve(PageAuth(), monkeypatch, tmp_path, course_store=s):
-        run.versions, run.store = auth, s
+    page = PageAuth()
+    for run in serve(page, monkeypatch, tmp_path, course_store=s):
+        run.versions, run.store, run.page = auth, s, page
         yield run
 
 
@@ -204,3 +205,36 @@ out.steps.push(tree()); out.addOpen=document.querySelector("#mCourse .course-edi
 def test_an_open_edition_closes_on_a_second_click_on_the_heading_and_on_adding_an_edition(course_site):
     r = course_site("boss@x.com", TOGGLE, width=1280)
     assert r["steps"] == [True, False, True, False, True, False] and r["addOpen"], r
+
+
+WIZARD = """
+await until(()=>ALL_LEVELS.length,8000); await sleep(800); showManage(); await sleep(300);
+document.querySelector('#mModes [data-mode="classes"]').click(); await until(()=>typeof CLASS!=="undefined"&&CLASS&&CLASS.students,8000);
+newClass(); document.getElementById("newName").value="ינואר"; document.getElementById("newNext").click(); await sleep(200);
+const shown=()=>[...document.querySelectorAll("#newLevels label")].filter(l=>!l.hidden).map(l=>l.querySelector("span").firstChild.textContent);
+out.asked=!document.getElementById("newEdBox").hidden; out.editions=[...document.querySelectorAll("#newEditions label")].map(l=>l.querySelector("span").firstChild.textContent);
+out.levelsBefore=document.getElementById("newLevels").closest("fieldset").hidden;
+document.getElementById("newNext").click(); await sleep(200);
+out.refused=document.getElementById("newMsg").textContent; out.stillAsking=!document.getElementById("newEdBox").closest("section").hidden;
+document.querySelectorAll("#newEditions input")[1].click(); await sleep(100);
+out.msgAfter=document.getElementById("newMsg").textContent; out.levels=shown();
+out.level=wizLevel().id;
+"""
+
+
+def test_a_new_class_is_asked_its_edition_first_and_given_only_that_editions_levels(course_site):
+    s = course_site.store
+    s.change({"op": "add_level", "name": "שלב א", "count": 2, "edition": "ינואר 2027"}, "boss@x.com")
+    for op in ({"op": "add_lesson", "level": 11, "n": 1},
+               {"op": "add_topic", "level": 11, "n": 1, "tid": "say", "name": "בשוק", "kind": "say"},
+               {"op": "add_items", "cat": "l11.1-say", "items": [{"he": "שלום", "ar": "مرحبا"}]}):
+        s.change(op, "boss@x.com", course_site.versions.course_draft()["updated_at"])
+    s.publish(2, "boss@x.com")
+    page = course_site.page   # the panel's classes need the accounts it lists
+    page.users = lambda fresh=False: [{"id": f"id-{e}", "email": e, "name": e.split("@")[0]} for e in ("boss@x.com", "dana@x.com")]
+    page.access_rows = lambda: []
+    page.access_for = lambda user_id, fresh=False: None
+    r = course_site("boss@x.com", WIZARD, width=1280)
+    assert r["asked"] and r["editions"] == ["פברואר 2026", "ינואר 2027"] and r["levelsBefore"], r
+    assert r["refused"] == "בחרו באיזו מהדורה הכיתה לומדת." and r["stillAsking"]
+    assert r["msgAfter"] == "" and r["levels"] == ["שלב א"] and r["level"] == "11"

@@ -2394,6 +2394,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
       <p class="hint">השם מופיע אצלכם בפאנל ואצל התלמידים בראש המסלול.</p>
     </section>
     <section>
+      <fieldset class="lpick" id="newEdBox" hidden><legend>באיזו מהדורה של הקורס?<small>כל מהדורה היא חוברת משלה. כיתה שמתחילה עכשיו לומדת בדרך כלל במהדורה החדשה. התלמידים לא רואים את שם המהדורה.</small></legend><div class="opts" id="newEditions"></div></fieldset>
       <fieldset class="lpick"><legend>באיזו רמה הכיתה לומדת?<small>התלמידים יראו במסלול את השיעורים של הרמה הזו. שיעור שעוד לא מוכן ייפתח להם לבד כשיהיה.</small></legend><div class="opts" id="newLevels"></div></fieldset>
     </section>
     <section>
@@ -10626,6 +10627,7 @@ const WIZ=["שם הכיתה","רמה","תלמידים","שיעורי בית וס
 let wiz=null;   // {step, students: [{email, name, on, nick}]}: the accounts the panel knows, and those added here
 const wizName=()=>$("newName").value.trim().replace(/\s+/g," ");
 const wizLevel=()=>ALL_LEVELS.find(v=>v.id===($("newLevels").querySelector(":checked")||{}).value)||ALL_LEVELS[0];
+const wizEdition=()=>($("newEditions").querySelector(":checked")||{}).value||"";
 const wizLessons=()=>ALL_LESSONS.filter(l=>l.level===wizLevel().id);
 const wizWho=s=>s.nick.trim()||s.name||s.email;
 const wizSteps=()=>wiz.math?[0,1,2,4]:[0,1,2,3,4];   // a math class has no homework or daily videos to set
@@ -10642,9 +10644,22 @@ function newClass(){
   }
   else ALL_LEVELS.forEach((v,k)=>{
     const lab=document.createElement("label"), box=document.createElement("input"), text=document.createElement("span"), ls=ALL_LESSONS.filter(l=>l.level===v.id);
-    box.type="radio"; box.name="newLevel"; box.value=v.id; box.checked=!k;
-    text.append(levelLabel(v,true),mark("",`${lessonsWord(ls)} · ${ls.filter(l=>!l.soon).length} מוכנים`,"small")); lab.append(box,text); levels.append(lab);
+    box.type="radio"; box.name="newLevel"; box.value=v.id; box.checked=!k&&!severalEditions(); lab.dataset.edition=v.edition||"";
+    text.append(severalEditions()?v.name:levelLabel(v,true),mark("",`${lessonsWord(ls)} · ${ls.filter(l=>!l.soon).length} מוכנים`,"small")); lab.append(box,text); levels.append(lab);
   });
+  /* With several editions the step asks for the edition first, and no answer is taken for granted: its levels appear,
+     the first of them chosen, once the edition is. */
+  const eds=wiz.math?[]:[...new Set(ALL_LEVELS.map(v=>v.edition))], edBox=$("newEditions"); edBox.innerHTML="";
+  $("newEdBox").hidden=eds.length<2;
+  const showEdition=()=>{ const e=wizEdition(); levels.closest("fieldset").hidden=eds.length>1&&!e;
+    for(const lab of levels.children) lab.hidden=eds.length>1&&lab.dataset.edition!==e;
+    const mine=[...levels.children].filter(l=>!l.hidden); if(e&&!mine.some(l=>l.querySelector("input").checked)) mine[0].querySelector("input").checked=true; };
+  if(eds.length>1) for(const e of eds){
+    const lab=document.createElement("label"), box=document.createElement("input"), text=document.createElement("span"), ls=ALL_LEVELS.filter(v=>v.edition===e);
+    box.type="radio"; box.name="newEdition"; box.value=e; box.onchange=()=>{ for(const l of levels.querySelectorAll("input")) l.checked=false; $("newMsg").textContent=""; showEdition(); };
+    text.append(e,mark("",ls.map(v=>v.name).join(", "),"small")); lab.append(box,text); edBox.append(lab);
+  }
+  showEdition();
   wizStudents(); wizStep(0); $("newDlg").showModal(); $("newName").focus();
 }
 function wizStep(n){
@@ -10704,7 +10719,7 @@ function wizSummary(){
   sum.innerHTML="";
   const name=document.createElement("bdi"); name.textContent=wizName(); line("שם",name);
   if(wiz.math) line("יחידות",unitsLine(wizUnits()));
-  else line("רמה",`${level.name}, ${lessonsWord(wizLessons())}`);
+  else{ if(severalEditions()) line("מהדורה",level.edition); line("רמה",`${level.name}, ${lessonsWord(wizLessons())}`); }
   line("תלמידים",...(picked.length?[`${picked.length}: `,...picked.flatMap((s,k)=>{ const b=document.createElement("bdi"); b.textContent=wizWho(s); return k?[", ",b]:[b]; })]:["עוד אין. אפשר להוסיף אחר כך."]));
   if(!wiz.math) line("שיעורי בית",topic?[topic.name,ALL_LESSONS.find(l=>l.id===topic.lesson).name,dueText($("newDue").value).text].filter(Boolean).join(" · "):"אין בינתיים");
   const days=wiz.math?[]:daysOf(wiz.days,[level.id]); if(days.length) line("סרטונים יומיים",`${days.length} עם תאריך`);
@@ -10721,6 +10736,7 @@ $("newForm").onsubmit=async e=>{   // "next" checks the step on show; on the las
     const taken=CLASS.classes.find(c=>c.name.replace(/\s+/g," ").trim().toLowerCase()===name.toLowerCase());
     if(!name||taken){ msg.textContent=name?`כבר יש כיתה בשם ${taken.name}. בחרו שם אחר.`:"כתבו שם לכיתה."; $("newName").focus(); return; }
   }
+  if(n===1&&!wiz.math&&!$("newEdBox").hidden&&!wizEdition()){ msg.textContent="בחרו באיזו מהדורה הכיתה לומדת."; return; }
   if(n===1&&wiz.math&&!wizUnits().length){ msg.textContent=MATH_UNITS?"סמנו לפחות יחידה אחת.":"לא הצלחנו לטעון את יחידות המתמטיקה. סגרו, לחצו „רענון” ונסו שוב."; return; }
   if(n===2&&!wizAdd()) return;   // an address still in the field joins too
   const order=wizSteps(); if(n!==order[order.length-1]){ wizStep(order[order.indexOf(n)+1]); return; }
