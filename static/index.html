@@ -2547,10 +2547,12 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
   <h2 id="micHelpTitle">🎤 המיקרופון לא נפתח</h2>
   <p class="dlg-text" id="micHelpText">עברו על השלבים לפי הסדר. אחרי כל שלב לחצו "ניסיון חוזר".</p>
   <details data-os="android" data-step="allow"><summary>1. האתר חסום ב-Chrome</summary><ol>
-    <li>לחצו על הסמל שמשמאל לכתובת בשורת הכתובת למעלה (מנעול, או שני פסים עם עיגולים).</li>
-    <li>לחצו על <b>הרשאות</b>.</li>
-    <li>הפעילו את <b>מיקרופון</b> (או בחרו <b>אפשר</b>).</li>
-    <li>אין שורת כתובת? ב-Chrome: ⋮ ← <b>הגדרות</b> ← <b>הגדרות אתר</b> ← <b>מיקרופון</b>, ומצאו את האתר שלנו ברשימת ה<b>חסומים</b> ← <b>אפשר</b>.</li>
+    <li class="mic-tab">לחצו על הסמל שמשמאל לכתובת בשורת הכתובת למעלה (מנעול, או שני פסים עם עיגולים).</li>
+    <li class="mic-tab">לחצו על <b>הרשאות</b>.</li>
+    <li class="mic-tab">הפעילו את <b>מיקרופון</b> (או בחרו <b>אפשר</b>).</li>
+    <li class="mic-app">בהגדרות הטלפון של האפליקציה „אהלא וסהלא” המיקרופון לא מופיע, וזה תקין: את ההרשאה נותנים ב-Chrome.</li>
+    <li><span class="mic-tab">אין שורת כתובת? </span>פתחו את <b>Chrome</b>: ⋮ ← <b>הגדרות</b> ← <b>הגדרות אתר</b> ← <b>מיקרופון</b>, ומצאו את <b>wzender-ihki.hf.space</b> ברשימת ה<b>חסומים</b> ← <b>אפשר</b>.</li>
+    <li class="mic-app">חזרו לאפליקציה ולחצו <b>ניסיון חוזר</b>.</li>
   </ol></details>
   <details data-os="android" data-step="phone"><summary>2. הטלפון חוסם את Chrome</summary><ol>
     <li><b>הגדרות</b> הטלפון ← <b>אפליקציות</b> ← <b>Chrome</b> ← <b>הרשאות</b> ← <b>מיקרופון</b> ← <b>לאפשר רק בזמן השימוש באפליקציה</b>.</li>
@@ -7018,6 +7020,9 @@ function micHelp(e,auto){
   if(!os||driving||(auto&&micHelpShown)) return;
   const dlg=$("micHelpDlg"); if(!dlg||dlg.open) return;
   const n=e&&e.name, fit=n==="NotReadableError"||n==="AbortError"||n==="TrackStartError"?"busy":n==="NotAllowedError"||n==="SecurityError"?"allow":"more";
+  const app=matchMedia("(display-mode: standalone)").matches;   // the installed app has no address bar, and its own Android permissions never list the microphone
+  for(const li of dlg.querySelectorAll(".mic-tab")) li.hidden=app;
+  for(const li of dlg.querySelectorAll(".mic-app")) li.hidden=!app;
   for(const d of dlg.querySelectorAll("details")){ d.hidden=d.dataset.os!==os; d.open=!d.hidden&&d.dataset.step===fit; d.classList.toggle("fit",d.open); }
   micHelpShown=true; dlg.showModal();
 }
