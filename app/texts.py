@@ -166,6 +166,16 @@ def _word(token: str) -> tuple[str, list[str], bool] | None:
         said = "i l " if rest is cl[2:] or len(rest) == len(cl) - 2 else "i "
         double = lambda ipa: ipa if said == "i l " else f"{ipa.split()[0]} {ipa}"
         return "ال" + hit[0] + tail, [said + double(ipa) for ipa in hit[1]], True
+    core = token[:len(token) - len(re.search(r"[?!.,;:]*$", token)[0])]
+    stem = re.fullmatch(r"(.+)-\u05d5\u05b9", core)
+    if stem and _clusters(stem[1]):   # "him" on a verb or a noun, after a hyphen: -וֹ is ه, as the dictionary writes it
+        word = _word(stem[1])
+        if word:
+            ar, ipas, known = word
+            long = {"a": "aː", "i": "iː", "u": "uː", "e": "eː", "o": "oː"}   # after a vowel the ه is not heard; the vowel is long
+            said = [f"{ipa.rsplit(' ', 1)[0]} {long[ipa.rsplit(' ', 1)[1]]}" if ipa.rsplit(" ", 1)[-1] in long else f"{ipa} o"
+                    for ipa in ipas]
+            return ar + "ه" + tail, said, known
     ar, ipas = _guess(cl, "(ל)" in token)
     return (ar + tail, ipas, False) if ipas[0] else None
 
