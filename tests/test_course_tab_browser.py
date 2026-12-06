@@ -110,25 +110,25 @@ const form=document.querySelector("#mCourse .course-level-add form");
 form.closest("details").open=true;
 form.querySelector("input").value="שלב ג"; form.querySelector("input[type=number]").value="4";
 form.requestSubmit();
-const levels=()=>[...document.querySelectorAll("#mCourse .course-tree>details.sec>summary")].map(s=>s.textContent);
-await until(()=>levels().includes("שלב 3 · שלב ג"),8000);
+const levels=()=>[...document.querySelectorAll("#mCourse .course-tree>details.sec>summary")].map(s=>s.firstChild.textContent);
+await until(()=>levels().includes("שלב ג"),8000);
 out.levels=levels();
 await until(()=>/שלבים נוספו: 1/.test(document.querySelector("#mCourse .course-diff").textContent),8000);
-const third=[...document.querySelectorAll("#mCourse .course-tree>details.sec")].find(d=>d.querySelector("summary").textContent==="שלב 3 · שלב ג");
+const third=[...document.querySelectorAll("#mCourse .course-tree>details.sec")].find(d=>d.querySelector("summary").firstChild.textContent==="שלב ג");
 out.planned=[...third.querySelectorAll(".course-missing button")].map(b=>b.textContent);
 third.querySelector(".course-missing button").click();   // כתיבת שיעור 1
 await until(()=>[...document.querySelectorAll("#mCourse .course-tree>details.sec")].some(d=>/שלב ג/.test(d.querySelector("summary").textContent)&&d.querySelector(".course-lesson")),8000);
 const again=[...document.querySelectorAll("#mCourse .course-tree>details.sec")].find(d=>/שלב ג/.test(d.querySelector("summary").textContent));
-out.lesson=again.querySelector(".course-lesson summary").textContent;
+out.lesson=again.querySelector(".course-lesson summary").firstChild.textContent;
 """
 
 
 def test_a_level_is_added_from_the_panel_and_its_first_lesson_written(course_site):
     auth = course_site.versions
     r = course_site("boss@x.com", LEVEL, width=1280)
-    assert r["levels"][-1] == "שלב 3 · שלב ג"
-    assert r["planned"] == ["כתיבת שיעור 1", "כתיבת שיעור 2", "כתיבת שיעור 3", "כתיבת שיעור 4"]
-    assert r["lesson"].startswith("שיעור 3.1")
+    assert r["levels"][-1] == "שלב ג"
+    assert r["planned"] == ["כתיבת שיעור 19", "כתיבת שיעור 20", "כתיבת שיעור 21", "כתיבת שיעור 22"]
+    assert r["lesson"] == "שיעור 19"   # the course's number, as learners see it
     lv = auth.rows[2]["document"]["levels"][-1]
     assert (lv["name"], lv["count"], lv["first"], [l["n"] for l in lv["lessons"]]) == ("שלב ג", 4, 19, [1])
 

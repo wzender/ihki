@@ -285,7 +285,8 @@ def outline(doc: dict, level: int | None = None) -> list[dict]:
     for lv in doc["levels"]:
         if level is not None and lv["level"] != level:
             continue
-        out.append({"level": lv["level"], "name": lv["name"], "edition": course.edition_of(lv), "count": lv["count"], "lessons": [
+        out.append({"level": lv["level"], "name": lv["name"], "edition": course.edition_of(lv), "count": lv["count"],
+                    "first": lv.get("first", 1), "lessons": [
             {"id": course.workbook.lesson_id(lv["level"], lesson["n"]), "n": lesson["n"],
              "topics": [{"id": course.cat_of(lv["level"], lesson["n"], t["tid"]), "tid": t["tid"],
                          "name": t["name"], "kind": t["kind"], "generated": "generator" in t,

@@ -1033,6 +1033,7 @@ body.driving .mic::before{display:none} body.driving .mic-zone.two{display:flex}
 body:not(.manage) #manage,body.lab #manage,body:not(.lab) #lab,body.manage #wrap>header,body.manage #path,body.manage #today,body.manage #toNow,body.manage #practice,body:not(.home) #toManage{display:none}
 body.lab #wrap,body.manage #wrap:has(#manage.access){max-width:none}
 body.manage #wrap:has(#manage.models){max-width:1120px}
+body.manage #wrap:has(#manage.course){max-width:1360px}
 body.manage #manage{width:100%;max-width:none}
 .mtitle{font:400 24px/1 var(--f-display);margin:0}
 #mState.setup{padding:10px 12px;border:1px solid var(--sumac);border-radius:10px;color:var(--ink)}
@@ -1284,8 +1285,36 @@ body.manage #manage{width:100%;max-width:none}
 @media (prefers-reduced-motion:reduce){.access-table .access-cell.saving,.access-table .access-cell.saving::after{animation:none}}.access-table .access-cell:focus-visible{outline:2px solid var(--olive)}
 .access-table td.own .access-cell{box-shadow:inset 0 0 0 2px currentColor}   /* set by hand for this account */
 #mModes{grid-template-columns:repeat(6,1fr)}
-.course-split{display:grid;grid-template-columns:minmax(240px,1fr) 2fr;gap:12px;align-items:start}
+.course-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:12px;align-items:start}
 @media(max-width:800px){.course-split{grid-template-columns:1fr}}
+/* The workbook on a computer: one edition at a time (its tabs), the lessons in a column that stays in view, and each
+   sentence on one row: Hebrew, Arabic, how it is said, its buttons. */
+.course-editions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.course-editions button{all:unset;cursor:pointer;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font:600 15px/1.2 var(--f-body)}
+.course-editions button small{display:block;font:500 12px/1.3 var(--f-body);color:var(--muted)}
+.course-editions button[aria-selected=true]{border-color:var(--olive);box-shadow:inset 0 0 0 1px var(--olive);background:var(--bg)}
+.course-editions button:focus-visible{outline:2px solid var(--olive)}
+.course-editions>.meta{margin-inline-start:auto}
+.course-level>summary{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.course-level>summary small,.course-lesson>summary small{font-weight:500;color:var(--muted)}
+.course-lesson>summary{display:flex;justify-content:space-between;gap:8px}
+.course-empty{display:flex;align-items:center;justify-content:center;min-height:240px;text-align:center;color:var(--muted)}
+.course-bar h2{margin:0}
+.course-bar-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}.course-bar-head>p{margin:0;flex:1 1 300px}
+@media(min-width:801px){
+  .course-tree{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto}
+  #mCourse .course-topic .course-items{padding-inline-start:30px}
+  #mCourse .course-items>li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 170px;align-items:center;gap:4px 14px;padding:6px 0}
+  #mCourse .course-items>li>.course-form{grid-column:1/-1}
+  #mCourse .course-item-text{display:contents}
+  #mCourse .course-item-text>b{grid-column:1}#mCourse .course-item-text>.course-ar{grid-column:2;font-size:17px;color:var(--ink)}
+  #mCourse .course-item-text>small{grid-column:1/3;margin-top:-4px}
+  #mCourse .course-item-actions{grid-column:3;grid-row:1;flex-wrap:nowrap;justify-content:flex-end;opacity:.55}
+  #mCourse .course-items>li:hover .course-item-actions,#mCourse .course-items>li:focus-within .course-item-actions{opacity:1}
+  #mCourse .course-item-actions .btn{min-width:34px;min-height:34px;padding:4px 8px}
+  #mCourse .course-items-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 170px;gap:14px;padding:0 0 4px;margin-inline-start:30px;border-bottom:2px solid var(--line);font:600 13px/1.3 var(--f-body);color:var(--muted)}
+}
+@media(max-width:800px){.course-items-head{display:none}}
 .course-topics{list-style:none;margin:4px 0;padding:0}.course-topic-btn{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border-radius:8px;cursor:pointer}
 .course-topic-btn:hover,.course-topic-btn[aria-current=true]{background:var(--line)}.course-topic-btn:focus-visible{outline:2px solid var(--olive)}
 .course-items{margin:8px 0;padding-inline-start:22px}.course-items>li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -9121,6 +9150,7 @@ let COURSE_STATUS=null, courseStatusLoading=false, courseStatusError="";
    what the draft changes (with the learners of what it changes or deletes), the words it reads by rule, the switch
    to see the app as a learner would with the draft, and publishing (the classes it changes for are shown first). The
    versions list publishes an earlier version again (a rollback). Every action is a button; nothing needs dragging. */
+let courseEdition=store.get("ihki.courseEdition","");   // the edition the workbook tab shows
 let COURSE_TAB=null, courseTabError="", courseTabLoading=false, courseTopic=null, courseTopicCat="", courseDiff=null, courseMsg="";
 const COURSE_KINDS={learn:"היכרות",match:"התאמה",say:"אמירה",read:"קריאה",write:"כתיבה"};
 const hasArabicLetters=t=>/[؀-ۿ]/.test(t);
@@ -9211,6 +9241,7 @@ function drawCourseTopic(box){
     card.append(forms); return;
   }
   const items=topic.items||[], list=mark("course-items","","ol");
+  if(items.length){ const hd=mark("course-items-head",""); hd.append(mark("","עברית","span"),mark("","ערבית","span"),mark("","","span")); card.append(hd); }
   const byId=Object.fromEntries((t.phrases||[]).map(p=>[p.id,p]));
   items.forEach((item,k)=>{
     const li=document.createElement("li"), p=byId[item.id];
@@ -9231,9 +9262,10 @@ function drawCourseTopic(box){
 }
 function drawCourseDraftBar(box){
   const d=COURSE_TAB.draft, st=COURSE_TAB.status, bar=mark("card course-bar",""); box.append(bar);
-  bar.append(mark("","טיוטה","h2"));
-  bar.append(mark("meta",`התלמידים רואים את גרסה ${st.number||"—"}. `+(d?`בטיוטה (גרסה ${d.number}) יש שינויים שעוד לא פורסמו.`:"אין טיוטה: השינוי הראשון ייצור אותה מהגרסה המפורסמת."),"p"));
-  const acts=mark("course-bar-actions",""); bar.append(acts);
+  const head=mark("course-bar-head",""); bar.append(head);
+  head.append(mark("","טיוטה","h2"));
+  head.append(mark("meta",`התלמידים רואים את גרסה ${st.number||"—"}. `+(d?`בטיוטה (גרסה ${d.number}) יש שינויים שעוד לא פורסמו.`:"אין טיוטה: השינוי הראשון ייצור אותה מהגרסה המפורסמת."),"p"));
+  const acts=mark("course-bar-actions",""); head.append(acts);
   const view=mark("btn",COURSE_PREVIEW?"יציאה מתצוגת הטיוטה":"תצוגה כתלמיד","button"); view.setAttribute("aria-pressed",COURSE_PREVIEW);
   view.onclick=()=>setCoursePreview(!COURSE_PREVIEW); acts.append(view);
   if(!d) return;
@@ -9254,13 +9286,39 @@ function drawCourseDraftBar(box){
   if(guessed.length) sum.append(mark("note",`מילים שנקראות לפי הכללים: ${[...new Set(guessed)].join(", ")}`,"p"));
   if((x.affected_classes||[]).length) sum.append(mark("note","כיתות שישתנו בפרסום: "+x.affected_classes.map(c=>c.name).join(", "),"p"));
 }
+/* The course's editions, in their order, and the one on show: the one asked for, or else the edition of the open topic,
+   or else the newest (the one being written). */
+function courseEditions(){ return [...new Set(COURSE_TAB.outline.map(v=>v.edition))]; }
+function shownEdition(){
+  const eds=courseEditions(); if(eds.includes(courseEdition)) return courseEdition;
+  const open=COURSE_TAB.outline.find(v=>v.lessons.some(l=>l.topics.some(t=>t.id===courseTopicCat)));
+  return open?open.edition:eds[eds.length-1];
+}
+function drawCourseEditions(box){
+  const eds=courseEditions(); if(eds.length<2) return;
+  const row=mark("course-editions",""); row.setAttribute("role","tablist"); row.setAttribute("aria-label","מהדורות"); box.append(row);
+  const on=shownEdition();
+  for(const e of eds){
+    const levels=COURSE_TAB.outline.filter(v=>v.edition===e), lessons=levels.reduce((n,v)=>n+v.lessons.length,0), planned=levels.reduce((n,v)=>n+v.count,0);
+    const b=mark("",e,"button"); b.setAttribute("role","tab"); b.setAttribute("aria-selected",e===on);
+    b.append(mark("",`${levels.map(v=>v.name).join(", ")} · ${lessons}/${planned} שיעורים כתובים`,"small"));
+    b.onclick=()=>{ courseEdition=e; store.set("ihki.courseEdition",e); if(courseTopicCat&&!levels.some(v=>v.lessons.some(l=>l.topics.some(t=>t.id===courseTopicCat)))){ courseTopicCat=""; courseTopic=null; } drawCourseTab(); };
+    row.append(b);
+  }
+  row.append(mark("meta","התלמידים רואים רק את שם השלב, בלי המהדורה.","small"));
+}
 function drawCourseTree(box){
-  const card=mark("card course-tree",""); card.append(mark("","השיעורים","h2")); box.append(card);
-  for(const level of COURSE_TAB.outline){
-    const lv=document.createElement("details"); lv.className="sec"; lv.append(mark("",`שלב ${level.level} · ${level.name}${new Set(COURSE_TAB.outline.map(v=>v.edition)).size>1?` · ${level.edition}`:""}`,"summary"));
+  const eds=courseEditions(), on=shownEdition(), several=eds.length>1;
+  const card=mark("card course-tree",""); card.append(mark("",several?`השיעורים · ${on}`:"השיעורים","h2")); box.append(card);
+  const levels=COURSE_TAB.outline.filter(v=>v.edition===on);
+  for(const level of levels){
+    const lv=document.createElement("details"); lv.className="sec course-level";
+    const sum=mark("","","summary"); sum.append(mark("",level.name,"span"),mark("",`${level.lessons.length}/${level.count} שיעורים כתובים`,"small")); lv.append(sum);
+    if(levels.length===1||!level.lessons.length&&!levels.some(v=>v.lessons.length)) lv.open=true;
     const written=new Set(level.lessons.map(l=>l.n));
     for(const lesson of level.lessons){
-      const ld=document.createElement("details"); ld.className="sec course-lesson"; ld.append(mark("",`שיעור ${lesson.id} · ${lesson.topics.length} נושאים`,"summary"));
+      const ld=document.createElement("details"); ld.className="sec course-lesson";
+      const ls=mark("","","summary"); ls.append(mark("",`שיעור ${(level.first||1)+lesson.n-1}`,"span"),mark("",`${lesson.topics.length} נושאים`,"small")); ld.append(ls);
       if(lesson.topics.some(t=>t.id===courseTopicCat)){ lv.open=true; ld.open=true; }
       const ul=mark("course-topics","","ul");
       for(const t of lesson.topics){
@@ -9299,23 +9357,23 @@ function drawCourseTree(box){
     lv.append(edit);
     const missing=[]; for(let n=1;n<=level.count;n++) if(!written.has(n)) missing.push(n);
     if(missing.length){ const row=mark("course-missing",""); row.append(mark("meta","שיעורים מתוכננים:","span"));
-      for(const n of missing){ const b=mark("btn",`כתיבת שיעור ${n}`,"button"); b.onclick=()=>courseChange({op:"add_lesson",level:level.level,n}); row.append(b); }
+      for(const n of missing){ const b=mark("btn",`כתיבת שיעור ${(level.first||1)+n-1}`,"button"); b.onclick=()=>courseChange({op:"add_lesson",level:level.level,n}); row.append(b); }
       lv.append(row); }
     card.append(lv);
   }
   const add=document.createElement("details"); add.className="course-add course-level-add"; add.append(mark("","➕ שלב חדש","summary"));
   const f=document.createElement("form"); f.className="course-form";
-  const prev=COURSE_TAB.outline[COURSE_TAB.outline.length-1];
+  const prev=levels[levels.length-1]||COURSE_TAB.outline[COURSE_TAB.outline.length-1];
   const nm=document.createElement("input"); nm.placeholder="שם השלב, למשל שלב ג"; nm.setAttribute("aria-label","שם השלב");
   const cnt=document.createElement("input"); cnt.type="number"; cnt.min=1; cnt.max=60; cnt.value=10; cnt.setAttribute("aria-label","מספר השיעורים");
   // the edition: a later level of one the course has, or the first level of a new one (דצמבר 2026), numbered from שיעור 1
   const ed=document.createElement("input"); ed.setAttribute("list","courseEditions"); ed.value=prev&&prev.edition||""; ed.placeholder="מהדורה, למשל דצמבר 2026"; ed.setAttribute("aria-label","מהדורה");
-  const eds=document.createElement("datalist"); eds.id="courseEditions"; for(const e of new Set(COURSE_TAB.outline.map(v=>v.edition))) eds.append(new Option(e));
+  const edList=document.createElement("datalist"); edList.id="courseEditions"; for(const e of eds) edList.append(new Option(e));
   const go=mark("btn primary","הוספה","button"); go.type="submit";
   const hint=mark("meta","","small"), say=()=>{ const mine=COURSE_TAB.outline.filter(v=>v.edition===ed.value.trim()).pop();
     hint.textContent=mine?`השיעורים ימוספרו אחרי השיעורים של ${mine.name} · ${mine.edition}`:ed.value.trim()?`מהדורה חדשה: השיעורים יתחילו משיעור 1`:""; };
   ed.oninput=say; say();
-  f.append(nm,cnt,ed,eds,go,hint);
+  f.append(nm,cnt,ed,edList,go,hint);
   f.onsubmit=e=>{ e.preventDefault(); if(!nm.value.trim()) return; courseChange({op:"add_level",name:nm.value.trim(),count:+cnt.value,...(ed.value.trim()?{edition:ed.value.trim()}:{})}); };
   add.append(f); card.append(add);
 }
@@ -9340,9 +9398,11 @@ function drawCourseTab(){
     const code=mark("",st.setup,"code"); code.dir="ltr"; c.append(code); box.append(c); return; }
   if(COURSE_TAB.error){ const c=mark("card",""); c.append(mark("note",COURSE_TAB.error,"p")); box.append(c); }
   drawCourseDraftBar(box);
+  drawCourseEditions(box);
   const split=mark("course-split",""); box.append(split);
   drawCourseTree(split);
   if(courseTopicCat) drawCourseTopic(split);
+  else if(matchMedia("(min-width:801px)").matches) split.append(mark("card course-empty","בחרו נושא מרשימת השיעורים כדי לראות ולערוך את המשפטים שלו."));
   drawCourseVersions(box);
 }
 function drawCourseStatus(box){
