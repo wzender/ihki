@@ -250,7 +250,7 @@ def test_minerva_lab_groups_imported_segments_by_video():
         d = c.get("/api/lab/minerva", headers=teacher).json()
         assert len(d["videos"]) == 1 and d["videos"][0]["id"] == "U8aBRd3-wlM"
         assert [s["line"] for s in d["videos"][0]["samples"]] == [1, 2]
-        # Sentence data comes from data/minerva_metadata.json, not the deliberately different stored row above.
+        # Sentence data comes from app/minerva_metadata.json, not the deliberately different stored row above.
         first = d["videos"][0]["samples"][0]
         assert first["start"] == 9.0 and first["end"] == 10.8
         assert first["ar"] == "فيه عندك حليب طارة؟"
@@ -502,3 +502,14 @@ def test_minerva_stories_are_lab_practice_only():
         scored = c.post("/api/score", headers=teacher, data={"phrase_id": lines[0]["id"]}, files=wav)
         assert scored.status_code == 200 and "attempt_id" not in scored.json()
         assert auth.recorded == []   # a lab story is never the teacher's own progress
+
+
+def test_minerva_metadata_ships_in_the_image():
+    """The Dockerfile copies app/ and static/ only (and .dockerignore drops data/): the server reads the file from app/."""
+    from pathlib import Path
+
+    from app.lab import MINERVA_METADATA
+
+    root = Path(__file__).resolve().parent.parent
+    assert MINERVA_METADATA.is_file() and MINERVA_METADATA.parent == root / "app"
+    assert "COPY --chown=user app ./app" in (root / "Dockerfile").read_text()

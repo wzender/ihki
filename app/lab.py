@@ -119,7 +119,7 @@ QUICK_QUIZ = [
     _item("quick-bint", "quick", "i", "בִּנְת — תנועה קצרה", ("بنت", "b i n t")),
 ]
 QUICK_BY_ID = {item["id"]: item for item in QUICK_QUIZ}
-MINERVA_METADATA = Path(__file__).resolve().parent.parent / "data" / "minerva_metadata.json"
+MINERVA_METADATA = Path(__file__).resolve().parent / "minerva_metadata.json"   # in app/: the image has no data/ (.dockerignore)
 
 
 @lru_cache(maxsize=1)

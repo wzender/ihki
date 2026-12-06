@@ -1,6 +1,6 @@
 """Import the Minerva videos into the lab as native, correctly spoken samples.
 
-The videos have no subtitle stream: their captions are burned in.  ``data/minerva_metadata.json`` holds the reviewed
+The videos have no subtitle stream: their captions are burned in.  ``app/minerva_metadata.json`` holds the reviewed
 caption of every line (Arabic, pointed-Hebrew transliteration, translation, expected IPA) with its spoken time span,
 so the importer only cuts, scores and uploads.  The lab page and every rescore read the same file.
 
