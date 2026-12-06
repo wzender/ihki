@@ -183,3 +183,24 @@ def test_an_edition_named_before_its_first_level_is_chosen_and_says_it_is_empty(
     assert r["editions"] == ["פברואר 2026שלב א, שלב ב · 19/19 שיעורים כתובים", "ינואר 2027עוד אין שלבים"], r["editions"]
     assert "עוד אין שלבים ושיעורים" in r["empty"] and r["addOpen"] and r["edition"] == "ינואר 2027" and r["versions"]
     assert course_site.versions.course_draft()["document"]["editions"] == ["ינואר 2027"]
+
+
+TOGGLE = """
+await sleep(800); showManage(); await sleep(300);
+document.querySelector('#mModes [data-mode="course"]').click();
+await until(()=>document.querySelector("#mCourse .course-editions button"),8000);
+const tree=()=>!!document.querySelector("#mCourse .course-tree"), feb=()=>document.querySelector("#mCourse .course-editions button");
+out.steps=[];
+feb().click(); await sleep(150); out.steps.push(tree());
+feb().click(); await sleep(150); out.steps.push(tree());   // a second click closes it
+feb().click(); await sleep(150); out.steps.push(tree());
+document.querySelector("#mCourse .course-editions-title").click(); await sleep(150); out.steps.push(tree());   // the heading closes it
+feb().click(); await sleep(150); out.steps.push(tree());
+const add=document.querySelector("#mCourse .course-edition-add"); add.open=true; await sleep(300);
+out.steps.push(tree()); out.addOpen=document.querySelector("#mCourse .course-edition-add").open;
+"""
+
+
+def test_an_open_edition_closes_on_a_second_click_on_the_heading_and_on_adding_an_edition(course_site):
+    r = course_site("boss@x.com", TOGGLE, width=1280)
+    assert r["steps"] == [True, False, True, False, True, False] and r["addOpen"], r

@@ -1295,6 +1295,7 @@ body.manage #manage{width:100%;max-width:none}
 .course-editions button small{display:block;font:500 12px/1.3 var(--f-body);color:var(--muted)}
 .course-editions button[aria-selected=true]{border-color:var(--olive);box-shadow:inset 0 0 0 1px var(--olive);background:var(--bg)}
 .course-editions button:focus-visible{outline:2px solid var(--olive)}
+.course-editions-title{all:unset;font:inherit}.course-editions-title:not(:disabled){cursor:pointer}.course-editions-title:not(:disabled):hover{text-decoration:underline}.course-editions-title:focus-visible{outline:2px solid var(--olive)}
 .course-editions-card{display:flex;flex-direction:column;gap:10px}.course-editions-card h2{margin:0}.course-pick{margin:0}
 .course-empty-edition{margin:8px 0;padding:12px;border-radius:10px;background:var(--bg);line-height:1.5}
 .course-level>summary{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -9152,7 +9153,7 @@ let COURSE_STATUS=null, courseStatusLoading=false, courseStatusError="";
    what the draft changes (with the learners of what it changes or deletes), the words it reads by rule, the switch
    to see the app as a learner would with the draft, and publishing (the classes it changes for are shown first). The
    versions list publishes an earlier version again (a rollback). Every action is a button; nothing needs dragging. */
-let courseEdition="";   // the edition the workbook tab shows; none when it opens, so it opens on the list of editions
+let courseEdition="", courseAddingEdition=false;   // the edition the workbook tab shows; none when it opens, so it opens on the list of editions
 let COURSE_TAB=null, courseTabError="", courseTabLoading=false, courseTopic=null, courseTopicCat="", courseDiff=null, courseMsg="";
 const COURSE_KINDS={learn:"היכרות",match:"התאמה",say:"אמירה",read:"קריאה",write:"כתיבה"};
 const hasArabicLetters=t=>/[؀-ۿ]/.test(t);
@@ -9299,23 +9300,30 @@ function shownEdition(){
 function drawCourseEditions(box){
   const eds=courseEditions(), on=shownEdition();
   const card=mark("card course-editions-card",""); box.append(card);
-  const head=mark("course-bar-head",""); head.append(mark("","מהדורות","h2"),mark("meta","התלמידים רואים רק את שם השלב, בלי המהדורה.","p")); card.append(head);
+  const close=()=>{ courseEdition=""; courseTopicCat=""; courseTopic=null; };   // back to the list of editions alone
+  const title=mark("course-editions-title","מהדורות","button"); title.type="button"; title.disabled=!on; title.setAttribute("aria-label","מהדורות: סגירת המהדורה הפתוחה");
+  title.onclick=()=>{ close(); drawCourseTab(); };
+  const h=mark("","","h2"); h.append(title);
+  const head=mark("course-bar-head",""); head.append(h,mark("meta","התלמידים רואים רק את שם השלב, בלי המהדורה.","p")); card.append(head);
   const row=mark("course-editions",""); row.setAttribute("role","tablist"); row.setAttribute("aria-label","מהדורות"); card.append(row);
   for(const e of eds){
     const levels=COURSE_TAB.outline.filter(v=>v.edition===e), lessons=levels.reduce((n,v)=>n+v.lessons.length,0), planned=levels.reduce((n,v)=>n+v.count,0);
     const b=mark("",e,"button"); b.setAttribute("role","tab"); b.setAttribute("aria-selected",e===on);
     b.append(mark("",levels.length?`${levels.map(v=>v.name).join(", ")} · ${lessons}/${planned} שיעורים כתובים`:"עוד אין שלבים","small"));
-    b.onclick=()=>{ courseEdition=e; if(courseTopicCat&&!levels.some(v=>v.lessons.some(l=>l.topics.some(t=>t.id===courseTopicCat)))){ courseTopicCat=""; courseTopic=null; } drawCourseTab(); };
+    b.onclick=()=>{ courseAddingEdition=false; if(e===on){ close(); drawCourseTab(); return; }   // a second click closes it
+      courseEdition=e; if(courseTopicCat&&!levels.some(v=>v.lessons.some(l=>l.topics.some(t=>t.id===courseTopicCat)))){ courseTopicCat=""; courseTopic=null; } drawCourseTab(); };
     row.append(b);
   }
-  const add=document.createElement("details"); add.className="course-add course-edition-add"; add.append(mark("","➕ מהדורה חדשה","summary"));
+  const add=document.createElement("details"); add.className="course-add course-edition-add"; add.append(mark("","➕ מהדורה חדשה","summary")); add.open=courseAddingEdition;
+  add.ontoggle=()=>{ if(add.open===courseAddingEdition) return; courseAddingEdition=add.open;
+    if(add.open&&on){ close(); drawCourseTab(); $("mCourse").querySelector(".course-edition-add input").focus(); } };
   const f=document.createElement("form"); f.className="course-form";
   const nm=document.createElement("input"); nm.placeholder="שם המהדורה, למשל ינואר 2027"; nm.setAttribute("aria-label","שם המהדורה"); nm.maxLength=40;
   const go=mark("btn primary","הוספה","button"); go.type="submit"; f.append(nm,go);
   f.onsubmit=e=>{ e.preventDefault(); const name=nm.value.trim(); if(!name) return;
-    courseChange({op:"add_edition",edition:name},()=>{ courseEdition=name; }); };
+    courseChange({op:"add_edition",edition:name},()=>{ courseEdition=name; courseAddingEdition=false; }); };
   add.append(f); card.append(add);
-  if(!on) card.append(mark("meta course-pick","בחרו מהדורה כדי לראות את השיעורים והגרסאות שלה.","p"));
+  if(!on&&!courseAddingEdition) card.append(mark("meta course-pick","בחרו מהדורה כדי לראות את השיעורים והגרסאות שלה.","p"));
 }
 function drawCourseTree(box){
   const on=shownEdition();
