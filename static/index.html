@@ -7411,7 +7411,7 @@ let ttsOff=false;   // server has no TTS key: stop asking
 async function answerAudio(id){   // {url} of the Sawtak answer, or null when the server voice is unavailable
   if(!ttsOff && !ttsUrls[id]){
     try{
-      const res=await api("/api/tts/"+id+"?v=5");
+      const res=await api("/api/tts/"+id+"?v=6");   // v6: with a moment of silence first
       if(res.ok){
         const blob=await res.blob(); ttsUrls[id]={blob,url:URL.createObjectURL(blob)};
       }else{

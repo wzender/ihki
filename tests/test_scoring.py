@@ -3039,3 +3039,21 @@ def test_big_json_goes_compressed_for_a_phones_network():
         assert r.status_code == 200 and r.headers["content-encoding"] == "gzip" and r.json()["phrases"]
         plain = c.get("/api/phrases", headers={"Accept-Encoding": "identity"})   # one that does not ask for it: as before
         assert "content-encoding" not in plain.headers and plain.json()["phrases"]
+
+
+def test_a_spoken_sentence_starts_after_a_moment_of_silence():
+    """A teacher heard the start of a sentence cut: the device's output wakes as the sound starts."""
+    import io
+    import wave
+
+    from app.tts import LEAD_IN_SECONDS, lead_in
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b"\x10\x27" * 1600)
+    out = lead_in(buf.getvalue())
+    with wave.open(io.BytesIO(out)) as r:
+        frames, n = r.readframes(r.getnframes()), r.getnframes()
+    pad = int(16000 * LEAD_IN_SECONDS)
+    assert n == pad + 1600 and frames[:pad * 2] == b"\x00" * pad * 2 and frames[pad * 2:] == b"\x10\x27" * 1600
+    assert lead_in(b"RIFFfake") == b"RIFFfake" and lead_in(b"ID3 an mp3") == b"ID3 an mp3"   # not a WAV: as it is

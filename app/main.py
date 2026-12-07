@@ -70,6 +70,7 @@ from .scorer import SAMPLE_RATE, Scorer, decode_audio, decode_audio_with_timing,
 from .speech_evaluation import SpeechEvaluationService
 from .texts import read_line, text_phrases
 from .tts import TUTOR_MODEL, TUTOR_MODELS, last_stt
+from .tts import lead_in as tts_lead_in
 from .tts import (BASELINE_VOICES, ELEVEN_MODEL, FALLBACK_OFF, ELEVEN_PREFIX, STT_MAX_BYTES, ElevenLabsTTS, eleven_transcribe, load_elevenlabs, LINE_VOICES, RAEF_VOICE_ID, VOICES, SawtakTTS, TTSUnavailable, load_tts,
                   playback_voices, voice_name)
 from .tutor import letters as tutor_letters
@@ -4014,6 +4015,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(503, str(e))
         tts = app.state.tts  # debug: lets the page show which voice spoke
         eleven = used.startswith(ELEVEN_PREFIX)
+        data = tts_lead_in(data)   # a moment of silence first: the device's output wakes before the sentence starts
         return Response(data, media_type="audio/wav", headers={
             "Cache-Control": "private, no-store", "X-TTS-Provider": "elevenlabs.io" if eleven else "sawtakarabi.ai",
             "X-TTS-Voice-Id": urllib.parse.quote(used),

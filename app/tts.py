@@ -686,6 +686,30 @@ class SawtakTTS:
         return self._wav(text, voice, upload=upload, source=source)
 
 
+LEAD_IN_SECONDS = 0.25
+
+
+def lead_in(wav: bytes, seconds: float = LEAD_IN_SECONDS) -> bytes:
+    """The recording with a moment of silence before it. A phone or a Bluetooth speaker wakes its output when a sound
+    starts and swallows the first fraction of a second: without it a sentence that begins at once is heard cut (a
+    teacher's note on the Minerva stories). Anything but a PCM WAV is given back as it is."""
+    import wave
+    try:
+        with wave.open(io.BytesIO(wav)) as r:
+            params, frames = r.getparams(), r.readframes(r.getnframes())
+        if params.comptype != "NONE":
+            return wav
+        silent = (b"\x80" if params.sampwidth == 1 else b"\x00") * params.sampwidth
+        pad = silent * params.nchannels * int(params.framerate * seconds)
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams(params)
+            w.writeframes(pad + frames)
+        return out.getvalue()
+    except (wave.Error, EOFError, ValueError):
+        return wav
+
+
 def load_tts(key: str | None = None, eleven_key: str | None = None, eleven_voice: str | None = None) -> SawtakTTS | None:
     """`key`, `eleven_key`, `eleven_voice`: the ones the panel set (see keystore.py); None reads the environment's."""
     key = (os.environ.get("SAWTAK_API_KEY", "") if key is None else key).strip()
