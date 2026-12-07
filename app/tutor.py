@@ -181,9 +181,29 @@ AR_MARKS = str.maketrans({"\u064e": "\u05b7", "\u0650": "\u05b4", "\u064f": "\u0
                           "\u064b": None, "\u064c": None, "\u064d": None, "\u0670": None, "\u0640": None})
 
 
+# The course's rule for the dagesh: only בּ and כּ have one (b, k against v, kh), and the vowel וּ; a doubled letter takes the
+# shadda ّ, never a dagesh (the teacher's note, feedback #59). פּ keeps its own for the p of a name (ראס פִּינַא).
+DAGESH = re.compile("([א-ת])([ְ-ֻֽ-ׂّ]*)ּ([ְ-ֻֽ-ׂّ]*)")
+
+
+def no_dagesh(tr: str) -> str:
+    """Hebrew letters with a dagesh only where the course has one: in בּ, כּ, פּ and the vowel וּ. Any other one is a
+    doubled letter inside a word (the shadda ّ instead, as אֵ(ל)סּוּק → אֵ(ל)סّוּק) or a Hebrew habit on a word's first
+    letter (dropped)."""
+    def fix(m: re.Match) -> str:
+        letter, before, after = m.group(1), m.group(2), m.group(3)
+        if letter in "בכפו":
+            return m.group(0)
+        marks, word_so_far = before + after, re.split(r"\s", tr[:m.start()])[-1]
+        first = not re.search("[א-ת]", word_so_far)   # a Hebrew habit on its first letter: dropped
+        return letter + marks + ("" if first or "ّ" in marks else "ّ")
+    return DAGESH.sub(fix, tr)
+
+
 def hebrew_marks(tr: str) -> str:
-    """Hebrew letters with Arabic vowel signs (as the model may write them) with Hebrew points instead."""
-    return tr.translate(AR_MARKS)
+    """Hebrew letters as the course writes them: Arabic vowel signs (as the model may write them) as Hebrew points, and
+    a dagesh only where the course has one (`no_dagesh`)."""
+    return no_dagesh(tr.translate(AR_MARKS))
 PREFIXES = ("وال", "بال", "فال", "لل", "ال", "و", "ب", "ف", "ل", "ع", "م")
 SUFFIXES = ("كم", "هم", "ها", "نا", "ني", "تي", "ين", "ات", "ي", "ك", "ه", "و", "ت", "ة")
 
@@ -227,7 +247,7 @@ def letters(text: str) -> str:
         if tr is None:
             tr = "".join(AR_LETTER.get(ch, ch) for ch in core if ch != "\u0640")
             tr = re.sub("([מנפצ])([\u05b0-\u05bc\u0651]*)$", lambda m: FINAL[m.group(1)] + m.group(2), tr)   # its final form
-        out.append(tr.replace("-", "") + tail)
+        out.append(no_dagesh(tr.replace("-", "")) + tail)
     return " ".join(out)
 
 
@@ -260,7 +280,7 @@ def is_known(word: str, forms: frozenset[str]) -> bool:
 
 def _lines(cat: str) -> list[str]:
     """A topic of the course, line by line (Arabic | Hebrew letters | Hebrew): the model's example of the lesson."""
-    return [f"{p['variants'][0][0]} | {p['tr']} | {p['he']}" for p in PHRASES if p["cat"] == cat]
+    return [f"{p['variants'][0][0]} | {no_dagesh(p['tr'])} | {p['he']}" for p in PHRASES if p["cat"] == cat]
 
 
 # The tutor's every answer, as JSON (structured output). heard_tr: the student's sentence as the tutor read it, in
@@ -295,7 +315,7 @@ def system_prompt(sc: dict, gender: str) -> str:
     who = f"{sc['ar']}, a Palestinian {'woman' if sc['she'] else 'man'} (speak of yourself in the " \
           f"{'feminine' if sc['she'] else 'masculine'})"
     learnt, forms = vocabulary(sc["lesson"])
-    words = "\n".join(f"{a} | {t} | {h}" for a, t, h in learnt)
+    words = "\n".join(f"{a} | {no_dagesh(t)} | {h}" for a, t, h in learnt)
     lesson = next(l["name"] for l in LESSONS if l["id"] == sc["lesson"])
     return f"""You play {who} in a short conversation with a Hebrew-speaking beginner who is learning spoken Palestinian
 Arabic. The student is {student}.
@@ -305,9 +325,13 @@ the conversation going. Read each message to its end before you answer: never as
 already told you. If the student goes off the topic, answer in one short sentence and bring the talk back.
 
 The student has studied up to {lesson} of the course. This lesson's grammar, to bring in naturally: {sc["focus"]}.
-Speak ONLY with the words the student knows: the word list and the word forms below (with their usual prefixes and
-endings: و، ال، بـ، the possessive and verb endings). Prefer the words of this lesson's story. Use a word outside the
-lists only when there is no natural way to say it with known words, and then keep it simple.
+This conversation practises what the student has learnt, and adds nothing they have not: speak ONLY with the words
+the student knows, the word list and the word forms below (with their usual prefixes and endings: و، ال، بـ، the
+possessive and verb endings), and only in the sentence patterns of the lessons' lines. Never bring in a word, a form or
+a grammar the lists do not have; if something cannot be said with them, choose another question. Prefer the words and
+sentences of this lesson's lines. Build your questions as the lessons do: first say a short sentence about yourself,
+then ask the student the same, e.g. اسمي خالد، شو اسمك؟ / انا ساكن في حيفا، وين انت ساكن؟ / صاحبي اكل بندورة، شو
+صاحبك اكل اليوم؟
 
 The student cannot read Arabic script: they read Arabic only in Hebrew letters. They mostly speak, and the browser's
 speech recognition writes down what it heard in Arabic script, so a message may be misspelled, missing words or partly
@@ -317,7 +341,8 @@ of the course (شو، وين، كيف، قدّيش، بدّي، كتير، هل�
 
 Arabic in Hebrew letters ("Hebrew letters" below) is written exactly as the course writes it, as in the lesson lines
 below: pointed Hebrew; ח' for خ, ע' for غ, ג' for ج, דֿ (ד with a rafe above, no geresh: בֵּידַֿה, בֵּידֿ) for ض, ט' for ظ, ת' for ث; ح is ח, ع is ע, ص is צ, ط is ט,
-ق is ק; the shadda ّ after a doubled letter; a hyphen before a pronoun suffix (אִסְמַ-כּ, חַאלֵ-כּ, עִנְד-י).
+ق is ק; a hyphen before a pronoun suffix (אִסְמַ-כּ, חַאלֵ-כּ, עִנְד-י). A dagesh only in בּ and כּ (and the vowel וּ),
+never in any other letter: a doubled letter takes the shadda ّ after it (חַמّוּדִי, אֵ(ל)סّוּק, אַיّוּבּ), never a dagesh.
 
 Every answer has these fields:
 - heard_tr: the student's last message exactly as you understood it, in Hebrew letters. Write what they said, mistakes

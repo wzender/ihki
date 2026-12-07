@@ -580,7 +580,7 @@ def test_arabic_vowel_signs_on_hebrew_letters_become_hebrew_points():
     words = (("السلام", "אֵ(ל)סַּלַאם", "שלום"), ("عليكم", marked, "עליכם"))
     with client(TutorAuth(), FakeClient(script={1: answer(words=words)})) as c:
         reply = start(c).json()["message"]
-    assert reply["tr"] == "אֵ(ל)סַּלַאם עַלַיְכֻם" and not any("ً" <= ch <= "ْ" and ch != "ّ" for ch in reply["tr"])
+    assert reply["tr"] == "אֵ(ל)סַّלַאם עַלַיְכֻם" and not any("ً" <= ch <= "ْ" and ch != "ّ" for ch in reply["tr"])
 
 
 def test_the_chosen_voices_own_sample_is_given_for_each_part(voices, monkeypatch):
@@ -619,3 +619,15 @@ def test_a_corrected_sentence_is_said_right_before_the_reply(voices):
         c.get(f"/api/tutor/say/{chat['id']}/2", headers=bearer("teacher"))
     assert voices[0][0] == "انا اكلت شاورما. كيف حالك؟"   # the correction heard, then the reply
     assert voices[1][0] == "كيف حالك؟"   # a sentence without a mistake: the reply alone
+
+
+def test_a_dagesh_only_in_bet_kaf_and_the_vowel_vav_a_doubled_letter_takes_the_shadda():
+    """The teacher's rule (feedback #59): no dagesh but in בּ and כּ; where a letter is doubled, the shadda."""
+    from app.tutor import hebrew_marks, letters, no_dagesh, system_prompt, SCENARIOS
+
+    assert no_dagesh("חַמּוּדִי") == "חַמّוּדִי" and no_dagesh("אֵ(ל)סּוּק") == "אֵ(ל)סّוּק"   # doubled: the shadda
+    assert no_dagesh("תּוּפַّאחַה תּוּם") == "תוּפַّאחַה תוּם"   # a word's first letter: just dropped
+    assert no_dagesh("כַּבְּתֵן אַיּוּבּ וּאִשְתַרֵינַא") == "כַּבְּתֵן אַיّוּבּ וּאִשְתַרֵינַא"   # בּ כּ וּ stay
+    assert hebrew_marks("אַסַּ") == "אַסַّ" and "ּ" not in letters("الصّف").replace("כּ", "").replace("בּ", "")
+    prompt = system_prompt(SCENARIOS[0], "m")
+    assert "never a dagesh" in prompt and "adds nothing they have not" in prompt
