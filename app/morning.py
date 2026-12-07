@@ -153,7 +153,7 @@ What the student said in your earlier talks (their own words, as the speech reco
 What you told them at the end of earlier talks:
 {summaries}"""
     return {"id": ID, "lesson": p["lesson"], "who": p["who"], "ar": p["ar"], "she": p["she"], "story": base["story"],
-            "title": "השיחה של הבוקר", "desc": "שיחה יומית עם מורה שמכיר אתכם",
+            "title": "השיחה היומית", "desc": "שיחה יומית עם מורה שמכיר אתכם",
             "goal": f"{p['ar']}, the student's Arabic teacher, gives them their morning speaking lesson: {she} talks with "
                     f"them about their life and their day, makes them practise what they find hard and a few words of "
                     f"their lesson, and corrects every mistake",

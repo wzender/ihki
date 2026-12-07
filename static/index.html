@@ -2954,7 +2954,7 @@ function setTr(el,text){
    Every topic is open, whatever comes before it on the path. */
 let FREE=false;   // a teacher, practising every lesson (not while they view the app as a class's student)
 let TEACHER_ACCOUNT=false, PREVIEW=null, PREVIEW_CLASSES=[], TEACHER_LESSONS=null;   // the account is a teacher's; the class they view as its student (null: every lesson); the classes they can; their own lessons
-let TUTOR_INFO=null, tc=null, tutorList=false;   // what /api/tutor allows this account; the open conversation; the games tab shows the scenarios
+let TUTOR_INFO=null, tc=null, tutorList=false, dailyTalk=false;   // what /api/tutor allows this account; the open conversation; the games tab shows יאללה נדבר's scenarios, or the daily talk
 let lastPhone=null;   // the latest ordinary recording's score response, for the teacher's phoneme observer
 let home=true;   // the path is on screen, not the practice card: nothing is read aloud or recorded
 function tally(list){   // how far a set of sentences got
@@ -3515,7 +3515,7 @@ function gameMeta(fresh,minutes){
 }
 function drawNav(){   // the tabs, and the screen of videos when one is on show
   const view=document.body.dataset.view||"", box=$("vids"), d=today(); box._videos=[];   // drawn again: its list of videos too
-  if(view!=="games") tutorList=false;   // another tab: the games tab opens on its games again
+  if(view!=="games") tutorList=dailyTalk=false;   // another tab: the games tab opens on its games again
   for(const b of $("nav").children){
     if(b.dataset.view===view) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current");
   }
@@ -3540,6 +3540,7 @@ function drawNav(){   // the tabs, and the screen of videos when one is on show
     drawHome(box);
   }else if(view==="games"){
     if(tutorList&&TUTOR_INFO&&TUTOR_INFO.available){ drawTutorList(box); return; }   // יאללה נדבר's scenarios, in the tab's place
+    if(dailyTalk&&TUTOR_INFO&&TUTOR_INFO.available){ drawDailyTalk(box); return; }   // the daily talk, a game of its own
     const games=can("games.use")?GAMES.filter(game=>!game.hidden&&(!game.bubble||can("games.bubble"))):[];   // each game may be switched off for the tier (list_feature_access)
     box.append(mark("","משחקים","h2"));
     if(can("games.use")&&can("games.verb")&&VERB_GAME_VISIBLE){
@@ -3567,13 +3568,19 @@ function drawNav(){   // the tabs, and the screen of videos when one is on show
     memo.append(mark("","📿","i"),mark("","הפועל זכרון","b"),gameMeta(!gameBest.memory,3),mark("",`הפכו חרוזים ומצאו זוגות של פעלים · עד ${(ALL_LESSONS.find(l=>l.id===upto)||{}).name||""}`,"small"));
     if(gameBest.memory) memo.append(mark("game-best",`🏆 שיא: ${gameBest.memory.moves} ניסיונות · ${Math.floor(gameBest.memory.seconds/60)}:${String(gameBest.memory.seconds%60).padStart(2,"0")}`,"small"));
     memo.onclick=openMemoryGame; if(can("games.use")&&upto) box.append(memo);
-    const talk=can("tutor.use")&&TUTOR_INFO&&TUTOR_INFO.available;   // יאללה נדבר: it opens the list of its scenarios
+    const daily=dailyTalkOpen();   // השיחה היומית: a game of its own, beside יאללה נדבר and without it
+    if(daily){
+      const b=mark("now","","button");
+      b.append(mark("","🌅","i"),mark("","השיחה היומית","b"),mark("","כל יום שיחה עם מורה שמכיר אותך: מה שקשה, תיקונים ומילים חדשות","small"));
+      b.onclick=()=>{ dailyTalk=true; drawNav(); window.scrollTo(0,0); }; box.append(b);
+    }
+    const talk=can("tutor.use")&&TUTOR_INFO&&TUTOR_INFO.available&&TUTOR_INFO.cards!==false;   // יאללה נדבר: it opens the list of its scenarios
     if(talk){
       const b=mark("now","","button"), n=tutorScenarios().length;
       b.append(mark("","💬","i"),mark("","יאללה נדבר","b"),mark("",n?`שיחה עם דמויות מהשיעורים · ${n} תרחישים פתוחים`:"שיחה עם דמויות מהשיעורים · נפתח עם השיעור הראשון","small"));
       b.onclick=()=>{ tutorList=true; drawNav(); window.scrollTo(0,0); }; box.append(b);
     }
-    if(!games.length&&!upto&&!talk) box.append(mark("","המשחקים הראשונים יגיעו בקרוב.","p"));
+    if(!games.length&&!upto&&!talk&&!daily) box.append(mark("","המשחקים הראשונים יגיעו בקרוב.","p"));
     for(const game of games){
       const b=mark("now game-tile","","button"), done=PHRASES.filter(p=>p.cat===game.id&&best[p.id]!=null).length;
       b.append(mark("",game.bubble?"🫧":"🎯","i"),mark("",game.name,"b"),gameMeta(!done&&gameBest[game.id]==null,2),mark("",done?`תורגלו ${done} פעלים`:"אמרו עבר ועתיד לפני שהבועה נעלמת","small"));
@@ -3965,10 +3972,10 @@ function mgSamples(t){   // points along the cord every 3px, from the top row's 
    The students read Arabic only in Hebrew letters, so every Arabic line here is shown in them: the tutor's message,
    the correction, and the student's own sentence as the tutor read it (it replaces the recognition's Arabic script). */
 async function loadTutor(){
-  if(AUTH_URL&&!can("tutor.use")){ TUTOR_INFO=null; return; }
+  if(AUTH_URL&&!(can("tutor.use")||can("tutor.morning"))){ TUTOR_INFO=null; return; }
   try{ await ready; }catch{}
   try{ const r=await api("/api/tutor"); TUTOR_INFO=r.ok?await r.json():null; }catch{ TUTOR_INFO=null; }
-  if((!AUTH_URL||can("tutor.use"))&&TUTOR_INFO&&TUTOR_INFO.available) $("nav").querySelector('[data-view="games"]').hidden=false;
+  if((!AUTH_URL||(can("tutor.use")||can("tutor.morning")))&&TUTOR_INFO&&TUTOR_INFO.available) $("nav").querySelector('[data-view="games"]').hidden=false;
   if(document.body.dataset.view==="games") drawNav();
   const home=document.querySelector(".focus-home"); if(home&&home.isConnected) drawMorningCard(home);
 }
@@ -3977,20 +3984,30 @@ async function loadTutor(){
    their lesson. A card on the home (and at the top of יאללה נדבר's list); everything on it is in Hebrew letters. */
 let morningCard=null, morningAt=0;
 const MORNING_MS=10*60e3;
+function dailyTalkOpen(){   // the daily talk may be played here: the account has it (it needs no יאללה נדבר)
+  return !!(TUTOR_INFO&&TUTOR_INFO.available&&TUTOR_INFO.morning&&(!AUTH_URL||can("tutor.morning")));
+}
+function drawDailyTalk(box){   // the games tab's השיחה היומית: today's card, from the lesson on show
+  const back=mark("back","","button");
+  back.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-back"/></svg> חזרה למשחקים'; back.onclick=()=>{ dailyTalk=false; drawNav(); };
+  box.append(back,mark("","השיחה היומית","h2"),mark("tc-intro","כל יום שיחה קצרה עם מורה שמכיר אותך: הוא זוכר מה סיפרת, חוזר על מה שקשה ומוסיף כמה מילים חדשות מהשיעור.","p"));
+  const activeLesson=(ALL_CATS.find(c=>c.id===cat)||{}).lesson;
+  drawMorningCard(box,activeLesson);
+}
 async function drawMorningCard(page,lesson){
-  if(!TUTOR_INFO||!TUTOR_INFO.available||!TUTOR_INFO.morning||(AUTH_URL&&!can("tutor.morning"))) return;
+  if(!dailyTalkOpen()) return;
   lesson=lesson??(focusOn()?(homeLesson().l||{}).id:undefined);
   if(!morningCard||Date.now()-morningAt>MORNING_MS||(lesson&&morningCard.lesson!==lesson)){
     try{ const r=await api("/api/tutor/morning"+(lesson?"?lesson="+encodeURIComponent(lesson):"")); if(!r.ok) return; morningCard=await r.json(); morningAt=Date.now(); }catch{ return; }
   }
   if(!page.isConnected) return;
   const d=morningCard, she=!!d.she, card=mark("morning-card"+(d.done?" done":""),"","section");
-  card.setAttribute("aria-label","השיחה של הבוקר");
+  card.setAttribute("aria-label","השיחה היומית");
   const head=mark("mc-head",""), face=mark("mc-face",(d.who.match(/^.'?/)||[""])[0]); face.setAttribute("aria-hidden","true");
   const words=mark("mc-words","");
-  words.append(mark("mc-kicker","השיחה של הבוקר · כ־5 דקות","small"),
+  words.append(mark("mc-kicker","השיחה היומית · כ־5 דקות","small"),
     mark("mc-title",d.done?`✓ דיברתם עם ${d.who} היום`:`${d.who} מחכה לך`,"b"),
-    mark("mc-line",d.done?"נתראה מחר בבוקר. אפשר גם לדבר שוב.":d.knows?(she?"היא זוכרת":"הוא זוכר")+" מה סיפרתם, ומתרגל איתכם מה שקשה":"שיחה ראשונה: נכיר, ונתרגל את מה שקשה","small"));
+    mark("mc-line",d.done?"נתראה מחר. אפשר גם לדבר שוב.":d.knows?(she?"היא זוכרת":"הוא זוכר")+" מה סיפרתם, ומתרגל איתכם מה שקשה":"שיחה ראשונה: נכיר, ונתרגל את מה שקשה","small"));
   head.append(face,words); card.append(head);
   const chips=mark("mc-chips","");
   for(const w of d.weak.slice(0,3)) chips.append(mark("mc-chip again","חוזרים: "+w.tr,"span"));
@@ -3998,7 +4015,7 @@ async function drawMorningCard(page,lesson){
   if(d.new.length) chips.append(mark("mc-chip fresh",d.new.length===1?"מילה חדשה אחת":`${d.new.length} מילים חדשות`,"span"));
   if(chips.childElementCount){ card.append(mark("mc-label","מה נתרגל היום","small"),chips); }
   const go=mark("btn primary mc-go",d.done?"עוד שיחה":"🎙 מתחילים לדבר","button"); go.type="button";
-  go.onclick=()=>openTutorChat({id:"morning",lesson:d.lesson,title:"השיחה של הבוקר",desc:"",who:d.who,ar:d.ar,she,morning:d});
+  go.onclick=()=>openTutorChat({id:"morning",lesson:d.lesson,title:"השיחה היומית",desc:"",who:d.who,ar:d.ar,she,morning:d});
   card.append(go,mark("mc-foot","נבנה בשבילך מהתרגולים שלך ומהשיחות הקודמות","small"));
   page.querySelector(".morning-card")?.remove();
   const at=page.querySelector(".focus-actions,.tc-intro"); if(at) at.after(card); else page.prepend(card);
@@ -4020,7 +4037,6 @@ function drawTutorList(box){   // יאללה נדבר: open scenarios from the f
   const order=new Map(ALL_LESSONS.map((l,i)=>[l.id,i])), open=tutorScenarios().sort((a,b)=>(order.get(a.lesson)??1e9)-(order.get(b.lesson)??1e9)), all=((TUTOR_INFO&&TUTOR_INFO.scenarios)||[]).filter(s=>LESSONS.some(l=>l.id===s.lesson)), left=TUTOR_INFO.left;
   const activeLesson=(ALL_CATS.find(c=>c.id===cat)||{}).lesson, here=open.some(s=>s.lesson===activeLesson)?activeLesson:(open[open.length-1]||{}).lesson;
   box.append(mark("tc-intro","בחרו שיחה. ח'ליל וחבריו מדברים רק במילים שכבר למדתם.","p"));
-  drawMorningCard(box,activeLesson||here);
   if(left!=null){
     const limit=TUTOR_INFO.daily_limit||5, quota=mark("tc-quota","","div"), bar=mark("tc-quota-bar","","div"), fill=document.createElement("i");
     quota.setAttribute("role","status"); quota.setAttribute("aria-label",`${left} מתוך ${limit} שיחות נשארו היום`);
@@ -12289,7 +12305,7 @@ const ready=(COURSE_PREVIEW?api("/api/phrases"):fetch("/api/phrases")).then(r=>{
     b.append(mark("","👁 תצוגת הטיוטה של החוברת: התלמידים עדיין רואים את הגרסה המפורסמת","span"),out); document.body.prepend(b);
   }
   $("nav").querySelector('[data-view="games"]').hidden=AUTH_URL
-    ? !can("games.use")&&!can("tutor.use")
+    ? !can("games.use")&&!(can("tutor.use")||can("tutor.morning"))
     : !GAMES.some(game=>!game.hidden)&&!(TUTOR_INFO&&TUTOR_INFO.available);
   for(const c of ALL_CATS) c.name=c.name.replace(/ ← /g,"\u00a0←\u00a0");   // the arrow never ends a line
   useLessons(MY_LESSONS);
@@ -12375,7 +12391,7 @@ function enter(){
   if(AUTH_URL){ $("feedbackBtn").hidden=false; initFeedback(); $("feedbackBtn2").hidden=false; $("feedbackBtn2").onclick=()=>$("feedbackBtn").click(); initPushBell(); newsSoon(); }   // feedback is kept per signed-in user
   const choosing=MY_CLASSES.length>1&&!MY_CLASS;
   if(choosing) askClass();   // in several classes and none practised in before: which one? (its lesson question follows, from useClass)
-  if(AUTH_URL&&!can("path.use")){ if(can("games.use")||can("tutor.use")) showView("games"); else if(can("library.view")) showView("library"); }
+  if(AUTH_URL&&!can("path.use")){ if(can("games.use")||(can("tutor.use")||can("tutor.morning"))) showView("games"); else if(can("library.view")) showView("library"); }
   const opened=new URLSearchParams(location.search).get("from");   // the streak's notification tapped (an admin's message goes by fromReminder)
   if(opened&&opened.startsWith("push-")&&opened!=="push-msg"){ history.replaceState(null,"",location.pathname); pushOpened(opened); }
   if(fromReminder()){ const search=location.search; history.replaceState(null,"",location.pathname); openNotified(search); }   // from a video's notification: the video before the lesson question or the home
@@ -12509,7 +12525,7 @@ if(AUTH_URL){
         if(res&&res.ok) pushSync();   // this device's reminders go to the account now signed in
         $("nav").querySelector('[data-view=""]').hidden=!can("path.use");
         $("nav").querySelector('[data-view="verbs"]').hidden=!can("games.use");
-        $("nav").querySelector('[data-view="games"]').hidden=!can("games.use")&&!can("tutor.use");
+        $("nav").querySelector('[data-view="games"]').hidden=!can("games.use")&&!(can("tutor.use")||can("tutor.morning"));
         const mine=me.classes||[];   // a teacher practises every lesson and is not asked for a class
         // every class of the student's opens library sections only (ערבית בלי פחד): the videos are all they get
         document.body.classList.toggle("lib-only",!teacher&&mine.length>0&&mine.every(c=>c.library_only));
@@ -12526,7 +12542,7 @@ if(AUTH_URL){
         if(MY_CLASSES.length===1) MY_CLASS=mine[0];
         else{ const last=MY_CLASSES.find(c=>c.name===store.get("ihki.class","")); if(last) useClass(last); }   // the class practised in last
         if(PREVIEW_CLASSES.length){ const kept=PREVIEW_CLASSES.find(c=>c.id===store.get(previewKey(),null)); if(kept) setPreview(kept); else syncPreviewPill(); }   // the view chosen last on this device
-        const management=can("management.access"), laboratory=can("lab.access"), library=can("library.view"), practice=can("practice.use")||can("path.use")||can("games.use")||can("tutor.use");
+        const management=can("management.access"), laboratory=can("lab.access"), library=can("library.view"), practice=can("practice.use")||can("path.use")||can("games.use")||(can("tutor.use")||can("tutor.morning"));
         const straight=ok&&!management&&!laboratory;   // practice is the only way in: no start button, straight to the home
         const toVideo=ok&&practice&&fromReminder();   // from the reminder: no opening screen, a teacher's too
         store.set("ihki.student",straight?1:0); if(!straight&&!toVideo) $("logo-splash")?.classList.remove("skip");

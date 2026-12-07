@@ -78,11 +78,19 @@ def test_disabling_yalla_nedaber_for_everyone_and_back(monkeypatch):
         out = {}
         for who, headers in (("admin", MANAGER), ("guide", TRAINER), ("student", STUDENT)):
             out[who] = {"api": (await client.get("/api/tutor", headers=headers)),
+                        "card": (await client.post("/api/tutor/start", headers=headers,
+                                                   json={"scenario": "l1", "gender": "m"})),
                         "me": (await client.get("/api/me", headers=headers)).json()}
         return out
     out = run(auth, steps, monkeypatch)
     for who in ("admin", "guide", "student"):
-        assert out[who]["api"].status_code == 403 and "יאללה נדבר" in out[who]["api"].json()["detail"]
+        # its scenarios are refused; the daily talk, a game of its own, may still open the tutor's endpoints
+        assert out[who]["card"].status_code == 403 and "יאללה נדבר" in out[who]["card"].json()["detail"]
+        api = out[who]["api"]
+        if "tutor.morning" in out[who]["me"]["permissions"]:
+            assert api.status_code == 200 and api.json().get("cards") in (False, None)
+        else:
+            assert api.status_code == 403 and "יאללה נדבר" in api.json()["detail"]
         assert "tutor.use" not in out[who]["me"]["permissions"]   # the page hides the entry
 
     # back on, for the managers as it was

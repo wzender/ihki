@@ -2703,21 +2703,34 @@ def test_the_morning_talk_card_opens_a_talk_built_for_the_student(site):
     assert r["notes"] == 0   # and the talk itself clean
 
 
-MORNING_LIST = """
+DAILY_TALK_GAME = """
 await sleep(800);
 const real=window.fetch;
 window.fetch=(url,opts={})=>{ const u=String(url);
   if(u.includes("/api/tutor/morning")) return Promise.resolve(new Response(JSON.stringify({lesson:"2",who:"ח'ליל",ar:"خليل",she:false,knows:false,done:false,weak:[],fixes:[],new:[{tr:"פֻסְטַאן",he:"שמלה"}]}),{status:200}));
   return real(url,opts); };
-TUTOR_INFO={available:true,voice:false,stt:false,turns:10,left:null,morning:true,scenarios:[{id:"l1",lesson:"1",title:"x",desc:"y",who:"ראמי",ar:"رامي",she:false}]};
+TUTOR_INFO={available:true,voice:false,stt:false,turns:10,left:null,morning:true,cards:true,scenarios:[{id:"l1",lesson:"1",title:"x",desc:"y",who:"ראמי",ar:"رامي",she:false}]};
+const tiles=()=>[...document.querySelectorAll("#vids .now b")].map(b=>b.textContent);
 tutorList=true; showView("games"); await sleep(500);
-out.card=!!document.querySelector(".morning-card"); out.view=document.body.dataset.view; out.perm=can("tutor.morning");
+out.inList=!!document.querySelector(".morning-card");   // not inside יאללה נדבר any more
+tutorList=false; drawNav(); await sleep(200); out.tiles=tiles();
+[...document.querySelectorAll("#vids .now")].find(b=>b.querySelector("b").textContent==="השיחה היומית").click(); await sleep(500);
+out.title=document.querySelector("#vids h2").textContent; out.card=!!document.querySelector("#vids .morning-card");
+out.kicker=document.querySelector("#vids .mc-kicker").textContent;
+document.querySelector("#vids .back").click(); await sleep(200); out.back=document.querySelector("#vids h2").textContent;
+// an account with the daily talk alone: its game, and no יאללה נדבר
+ME_PERMISSIONS=new Set([...ME_PERMISSIONS].filter(p=>p!=="tutor.use")); TUTOR_INFO={...TUTOR_INFO,cards:false};
+drawNav(); await sleep(200); out.alone=tiles();
 """
 
 
-def test_the_morning_card_is_on_the_scenario_list(site):
-    r = site("boss@x.com", MORNING_LIST)
-    assert r["card"], r
+def test_the_daily_talk_is_a_game_of_its_own(site):
+    r = site("boss@x.com", DAILY_TALK_GAME)
+    assert not r["inList"], r
+    assert "השיחה היומית" in r["tiles"] and "יאללה נדבר" in r["tiles"]
+    assert r["title"] == "השיחה היומית" and r["card"] and r["kicker"].startswith("השיחה היומית")
+    assert r["back"] == "משחקים"
+    assert "השיחה היומית" in r["alone"] and "יאללה נדבר" not in r["alone"]
 
 
 PREVIEW_ASK = """

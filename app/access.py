@@ -99,8 +99,9 @@ FEATURES: dict[str, tuple[str, dict[str, bool], tuple[str, ...]]] = {
     # every יאללה נדבר scenario, not only those of the lessons begun (a class's own teacher has them all anyway)
     "tutor.all_scenarios": ("יאללה נדבר: כל התרחישים (גם של שיעורים שלא התחילו)", {"admin": True, "student": False},
                             ("tutor.all_scenarios",)),
-    # the morning talk: a daily conversation built for the student (their hard sentences, past mistakes, new words)
-    "tutor.morning": ("יאללה נדבר: השיחה של הבוקר (מורה שמכיר אותך)", {"admin": True, "student": False},
+    # the daily talk: a game of its own, a conversation built for the student each day (their hard sentences, past
+    # mistakes, new words); it needs no יאללה נדבר
+    "tutor.morning": ("השיחה היומית (מורה שמכיר אותך)", {"admin": True, "student": False},
                       ("tutor.morning",)),
 }
 # a per-account exception (clean_overrides) of the same thing as a tier's feature

@@ -782,6 +782,18 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             return app.state.auth
         return allowed
 
+    def talks(user: dict | None = Depends(signed_in)) -> SupabaseAuth:
+        """The tutor's endpoints: for יאללה נדבר (tutor.use) or the daily talk (tutor.morning), a game of its own. A
+        scenario card of יאללה נדבר is checked again where it is started (`talk_cards`)."""
+        if app.state.auth is not None and not (has_permission(user, "tutor.use") or has_permission(user, "tutor.morning")):
+            raise HTTPException(403, refused("tutor.use"))
+        return app.state.auth
+
+    def talk_cards(user: dict | None) -> None:
+        """יאללה נדבר's own scenarios: not for an account that has the daily talk alone."""
+        if app.state.auth is not None and not has_permission(user, "tutor.use"):
+            raise HTTPException(403, refused("tutor.use"))
+
     feature_named = {perm: name for name, _d, perms in FEATURES.values() for perm in perms}
 
     def refused(permission: str) -> str:
@@ -3842,7 +3854,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         since = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
         return user["id"], day, DAILY_LIMIT, lambda: app.state.auth.tutor_chats_since(user["id"], since)
 
-    @app.get("/api/tutor", dependencies=[Depends(require("tutor.use"))])
+    @app.get("/api/tutor", dependencies=[Depends(talks)])
     def tutor_info(user: dict | None = Depends(signed_in)):
         """יאללה נדבר: whether this account may play, its scenario cards (one for each lesson, in the course's order; the
         page shows those of the lessons the student has started), and how many conversations are left today (None: no
@@ -3862,6 +3874,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 "daily_limit": limit,
                 "left": None if limit is None else max(0, limit - t.started(student, day, seed)),
                 "morning": has_permission(user, "tutor.morning") if app.state.auth else True,
+                "cards": has_permission(user, "tutor.use") if app.state.auth else True,   # יאללה נדבר's own scenarios
                 "scenarios": [{k: s[k] for k in ("id", "lesson", "title", "desc", "who", "ar", "she")} for s in SCENARIOS]}
 
     morning_plans: dict[tuple[str, str], dict] = {}   # (account, day) -> the day's plan, so the talk is the card's
@@ -3882,7 +3895,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             morning_plans[key] = {**morning.plan(attempts, chats, lesson), "at": time.monotonic()}
         return morning_plans[key], done
 
-    @app.get("/api/tutor/morning", dependencies=[Depends(require("tutor.use")), Depends(require("tutor.morning"))])
+    @app.get("/api/tutor/morning", dependencies=[Depends(require("tutor.morning"))])
     def tutor_morning(lesson: str | None = Query(None), user: dict | None = Depends(signed_in)):
         """The morning talk's card: who talks with the student today, and what the talk practises (the sentences they
         find hard, the corrections they got, a few new words), and whether they had it today."""
@@ -3890,17 +3903,19 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         p, done = morning_plan(user, lesson)
         return {**morning.shown(p), "done": done}
 
-    @app.post("/api/tutor/start", dependencies=[Depends(require("tutor.use"))])
+    @app.post("/api/tutor/start", dependencies=[Depends(talks)])
     def tutor_start(tasks: BackgroundTasks, body: dict = Body(...), user: dict | None = Depends(signed_in)):
         """A new conversation on a scenario card: {"scenario", "gender": "m" or "f"}. Gives its id, the tutor's opening
         message (see Tutor.message) and how many conversations are left today; 429 when none are, 502 when the model
         did not answer."""
-        t = tutor_for(user)
         scenario, gender = body.get("scenario"), body.get("gender")
+        if scenario != morning.ID:
+            talk_cards(user)   # a scenario card: יאללה נדבר's own
+        t = tutor_for(user)
         if (scenario not in BY_ID and scenario != morning.ID) or gender not in ("m", "f"):
             raise HTTPException(400, "unknown scenario or gender")
         sc = None
-        if scenario == morning.ID:   # the morning talk: the day's plan, made for this student
+        if scenario == morning.ID:   # the daily talk: the day's plan, made for this student
             if app.state.auth and not has_permission(user, "tutor.morning"):
                 raise HTTPException(403, refused("tutor.morning"))
             sc = morning.scenario(morning_plan(user, body.get("lesson") or None)[0])
@@ -3918,7 +3933,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         return {"id": chat.id, "message": opening, "turns": MAX_TURNS,
                 "left": None if limit is None else max(0, limit - t.started(student, day))}
 
-    @app.post("/api/tutor/turn", dependencies=[Depends(require("tutor.use"))])
+    @app.post("/api/tutor/turn", dependencies=[Depends(talks)])
     def tutor_turn(tasks: BackgroundTasks, body: dict = Body(...), user: dict | None = Depends(signed_in)):
         """The student's sentence, as the page heard it: {"id", "text"}. Gives the tutor's answer (see Tutor.turn)."""
         t = tutor_for(user)
@@ -3939,7 +3954,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             tasks.add_task(app.state.auth.save_tutor_chat, chat.row())
         return tutor_for_viewer(result, bool(user and user["teacher"]))
 
-    @app.post("/api/tutor/feedback", dependencies=[Depends(require("tutor.use"))])
+    @app.post("/api/tutor/feedback", dependencies=[Depends(talks)])
     def tutor_feedback(background: BackgroundTasks, body: dict = Body(...), user: dict | None = Depends(signed_in)):
         """A note on a conversation, from its end: {id, quality, spoken, message?} (see feedback.tutor_note). It joins
         the panel's feedback, with the conversation's scenario and model."""
@@ -4607,7 +4622,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         proto = request.headers.get("x-forwarded-proto") or ("http" if host.startswith(("localhost", "127.")) else "https")
         return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}"
 
-    @app.post("/api/tutor/live", dependencies=[Depends(require("tutor.use"))])
+    @app.post("/api/tutor/live", dependencies=[Depends(talks)])
     async def tutor_live(request: Request, body: dict = Body(...), user: dict | None = Depends(signed_in)):
         """A live call in the student's conversation {"id"}: the signed address for the page's ElevenLabs client, the
         voice of the part, the line the call opens with (the tutor's latest message) and the lesson's words to listen
@@ -4636,7 +4651,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 "since": len(chat.live), "keywords": [ar for ar, _tr, _he in reversed(learnt)][:50],
                 "sdk": tutor_agent.SDK_URL}
 
-    @app.get("/api/tutor/live/{chat_id}", dependencies=[Depends(require("tutor.use"))])
+    @app.get("/api/tutor/live/{chat_id}", dependencies=[Depends(talks)])
     def tutor_live_turns(chat_id: str, since: int = Query(0, ge=0), user: dict | None = Depends(signed_in)):
         """The call's turns from the `since`th on, each as /api/tutor/turn gives it (or {"error"}), for the page."""
         t = tutor_for(user)
@@ -4685,7 +4700,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
     app.add_api_route(tutor_agent.LLM_PATH + "/chat/completions", agent_llm, methods=["POST"], include_in_schema=False)
     app.add_api_route(tutor_agent.LLM_PATH, agent_llm, methods=["POST"], include_in_schema=False)
 
-    @app.post("/api/tutor/hear", dependencies=[Depends(require("tutor.use"))])
+    @app.post("/api/tutor/hear", dependencies=[Depends(talks)])
     async def tutor_hear(request: Request, id: str = Form(...), audio: UploadFile = File(...),
                          user: dict | None = Depends(signed_in)):
         """The student's sentence in their conversation, recognized by ElevenLabs (the tier's switch tutor.eleven_stt):
@@ -4711,7 +4726,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         return {"text": text, "tr": tutor_letters(text), "model": last_stt.get("model", ""),
                 "language": last_stt.get("language", ""), "hints": last_stt.get("hints", 0)}
 
-    @app.post("/api/tutor/stt-choice", dependencies=[Depends(require("tutor.use"))])
+    @app.post("/api/tutor/stt-choice", dependencies=[Depends(talks)])
     def tutor_stt_choice(tasks: BackgroundTasks, body: dict = Body(...), user: dict | None = Depends(signed_in)):
         """The trial's comparison of one sentence: what the browser heard and what ElevenLabs heard, and which the
         student chose ("browser", "eleven", "same" or "neither"); kept in the conversation (its row in tutor_chats),
@@ -4755,7 +4770,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         out["latest"] = sorted(rows, key=lambda c: c.get("at") or "", reverse=True)[:20]
         return out
 
-    @app.post("/api/tutor/letters", dependencies=[Depends(require("tutor.use"))])
+    @app.post("/api/tutor/letters", dependencies=[Depends(talks)])
     def tutor_to_letters(body: dict = Body(...)):
         """What the browser recognized (Arabic letters) in Hebrew letters, as the course writes it: {"text"} -> {"tr"}."""
         text = " ".join(str(body.get("text", "") if isinstance(body, dict) else "").split())
@@ -4780,7 +4795,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
 
     voice_samples: dict[tuple[str, str], dict] = {}   # (key, voice id) -> its name and sample in the account
 
-    @app.get("/api/tutor/voice-sample", dependencies=[Depends(require("tutor.use"))])
+    @app.get("/api/tutor/voice-sample", dependencies=[Depends(talks)])
     def tutor_voice_sample(she: bool = Query(False)):
         """The sample of the voice chosen for a man's part (or a woman's): its name and ElevenLabs' own recording of
         it (preview_url), as the voice picker plays it, to set beside what the tutor sounds like."""
@@ -4796,7 +4811,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                                            "preview_url": str(v.get("preview_url") or "")}
         return voice_samples[(key, voice)]
 
-    @app.get("/api/tutor/say/{chat_id}/{n}", dependencies=[Depends(require("tutor.use"))])
+    @app.get("/api/tutor/say/{chat_id}/{n}", dependencies=[Depends(talks)])
     def tutor_say(chat_id: str, n: int, user: dict | None = Depends(signed_in), model: str = Query(""),
                   part: str = Query("")):
         """The tutor's `n`th message (from 0) in the student's conversation, spoken by ElevenLabs in the part's
