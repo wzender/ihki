@@ -677,3 +677,26 @@ def test_a_word_the_course_has_is_shown_as_the_course_writes_it(ar, model, shown
     """A teacher's note: צְבַאח אֵלְכֵּיר for صباح الخير."""
     from app.tutor import checked_tr
     assert checked_tr(ar, model) == shown
+
+
+@pytest.mark.parametrize("given, shown", [
+    ("לַא، קֻל אַנַא סַאְלַת צַאחְבּ-יسؤال?", "לַא, קֻל אַנַא סַאְלַת צַאחְבּ-י סאאל?"),   # glued, and the Arabic comma
+    ("בניב אומרים تلاتين", "בניב אומרים תַלַאתִין"),   # an Arabic word the course has: as the course writes it
+    ("حطّه", "חטّה"),                                 # the shadda stays with its letter
+    ("אַיّוּבּ, מַרְחַבַּא", "אַיّוּבּ, מַרְחַבַּא"),      # nothing in Arabic script: as it is
+])
+def test_no_arabic_script_is_left_in_hebrew_letters(given, shown):
+    """A teacher's note on the daily talk: 'לַא، קֻל אַנַא סַאְלַת צַאחְבּ-יسؤال?'."""
+    from app.tutor import tidy_tr
+    assert tidy_tr(given) == shown
+
+
+def test_the_reply_correction_and_summary_have_no_arabic_script(monkeypatch):
+    words = (("لا", "לַא،", "לא"), ("صاحبي", "צַאחְבּ-יسؤال?", "חבר שלי"))
+    fixed = {**answer(fix="انا سألت", note="אומרים سألت"), "fix_tr": "אַנַא سألت"}
+    with client(TutorAuth(), FakeClient(script={1: answer(words=words), 2: fixed})) as c:
+        opened = start(c).json()
+        turn = c.post("/api/tutor/turn", json={"id": opened["id"], "text": "انا سالو"}, headers=bearer("teacher")).json()
+    arabic = re.compile(r"[ء-ي،؟]")
+    assert not arabic.search(opened["message"]["tr"]) and opened["message"]["tr"].startswith("לַא, צַאחְבּ-י ")
+    assert turn["fix"] and not arabic.search(turn["fix"]["tr"] + turn["fix"]["note"])

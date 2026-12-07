@@ -226,6 +226,27 @@ AR_LETTER = {"ا": "א", "أ": "א", "إ": "א", "آ": "א", "ٱ": "א", "ء": "
 FINAL = {"מ": "ם", "נ": "ן", "פ": "ף", "צ": "ץ"}
 
 
+AR_PUNCT = str.maketrans({"،": ",", "؟": "?", "؛": ";"})
+
+
+def tidy_tr(text: str) -> str:
+    """Text the model wrote in Hebrew letters (or in Hebrew), with no Arabic script left in it: an Arabic word, even one
+    glued to a Hebrew one (צַאחְבּ-יسؤال?), in Hebrew letters as the course writes it (`letters`), and the Arabic comma
+    and question mark as ours. A student reads Arabic only in Hebrew letters (a teacher's note on the daily talk)."""
+    text = text.translate(AR_PUNCT)
+    if not ARABIC.search(text):
+        return text
+    out, last = [], ""   # a space where the letters change script (the marks after a letter stay with it)
+    for ch in text:
+        script = "he" if "\u05d0" <= ch <= "\u05ea" else "ar" if ARABIC.match(ch) else ""
+        if script and last and script != last:
+            out.append(" ")
+        out.append(ch)
+        last = script or ("" if ch.isspace() else last)
+    text = "".join(out)
+    return " ".join(letters(token) if ARABIC.search(token) else token for token in text.split(" "))
+
+
 def course_tr(ar: str) -> str | None:
     """How the course writes this Arabic word in Hebrew letters (with و or ال before a word it has), or None."""
     w = norm(ar)
@@ -645,7 +666,7 @@ class Tutor:
         _, forms = vocabulary(sc["lesson"])
         words: list[dict] = []
         for w in data["words"]:
-            tr, ar = hebrew_marks(w["tr"].strip()), w["ar"].strip()
+            tr, ar = hebrew_marks(w["tr"].strip()).translate(AR_PUNCT), w["ar"].strip()
             if not tr:
                 continue
             if not re.search(r"[א-ת]", tr):   # punctuation the model gave as a word of its own
@@ -653,8 +674,13 @@ class Tutor:
                     words[-1]["tr"] += tr.strip()
                     words[-1]["ar"] += ar.strip()
                 continue
-            if ARABIC.search(tr):   # Arabic letters in the Hebrew ones: the course's own reading of the word, if it has it
-                tr = TR_OF.get(norm(ar), re.sub(r"[؀-ۿ]+", "", tr).strip() or "…") + tr[len(tr.rstrip(PUNCT + "?")):]
+            if ARABIC.search(tr):   # Arabic letters in the Hebrew ones: the course's own reading of the word when the
+                # Hebrew is that word's, else each Arabic word in Hebrew letters (the model glued another to it)
+                course, hebrew = TR_OF.get(norm(ar)), re.sub(r"[\u0600-\u06ff]+", "", tr)
+                if course and _skeleton(hebrew) != _skeleton(course):   # the Arabic letters are part of this word's reading
+                    tr = course + tr[len(tr.rstrip(PUNCT + "?")):]
+                else:   # the word in Hebrew letters, and another glued to it in Arabic (צַאחְבּ-יسؤال?)
+                    tr = tidy_tr(tr)
             else:
                 tr = checked_tr(ar, tr)
             words.append({"ar": ar, "tr": tr, "he": w["he"].strip(), "new": not w["name"] and not is_known(ar, forms)})
@@ -676,13 +702,14 @@ class Tutor:
         data = self._answer(chat, messages)
         chat.turns += 1
         chat.done = last
-        fix = {"ar": data["fix_ar"].strip(), "tr": hebrew_marks(data["fix_tr"].strip()), "note": data["fix_note"].strip()}
+        fix = {"ar": data["fix_ar"].strip(), "tr": tidy_tr(hebrew_marks(data["fix_tr"].strip())),
+               "note": tidy_tr(data["fix_note"].strip())}
         if not fix["ar"] or not fix["note"] or NO_FIX.search(fix["note"]) or \
                 [norm(w) for w in fix["ar"].split()] == [norm(w) for w in text.split()]:
             fix = None   # no correction, or one that changes nothing: the model is not to correct a correct sentence
         reply = self.message(data, scenario_of(chat))
-        summary = data["summary"].strip() if last else ""
-        heard = hebrew_marks(data["heard_tr"].strip()) or text
+        summary = tidy_tr(data["summary"].strip()) if last else ""
+        heard = tidy_tr(hebrew_marks(data["heard_tr"].strip())) or text
         chat.log.append({"from": "student", "text": text, "tr": heard, **({"fix": fix} if fix else {})})
         chat.log.append({"from": "tutor", **reply, **({"summary": summary} if summary else {})})
         out = {"heard": heard, "reply": reply, "fix": fix, "summary": summary or None, "turn": chat.turns,
