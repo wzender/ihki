@@ -73,11 +73,15 @@ def summarize(rows: list[dict], days: int, today: date, tz: ZoneInfo) -> dict:
             d["cost"] += spent
     models = [{"model": name, **value, "cost": cost(name, value["input_tokens"], value["output_tokens"]),
                "priced": price_of(name) is not None} for name, value in sorted(by_model.items(), key=lambda kv: -kv[1]["conversations"])]
+    for m in models:   # what one conversation cost on this model, on average
+        m["average_cost"] = round(m["cost"] / m["conversations"], 4) if m["cost"] is not None and m["conversations"] else None
     daily = [{"date": (today - timedelta(days=i)).isoformat(), **{k: (round(v, 4) if k == "cost" else v)
                                                                   for k, v in by_day[today - timedelta(days=i)].items()}}
              for i in range(days)]
     total = {key: sum(day[key] for day in daily) for key in ("conversations", "turns", "input_tokens", "output_tokens", "unpriced")}
     total["cost"] = round(sum(day["cost"] for day in daily), 4)
+    priced = total["conversations"] - total["unpriced"]   # the average is of the conversations that have a price
+    total["average_cost"] = round(total["cost"] / priced, 4) if priced else None
     return {"from_date": start.isoformat(), "to_date": today.isoformat(), "days": days, "daily": daily, "models": models,
             "total": total, "estimate": "upper_bound",
             "note": "הערכה לפי מחירון Anthropic. הטוקנים שנקראו מהמטמון נספרים במחיר מלא, ולכן החשבון בפועל נמוך יותר."}

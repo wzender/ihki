@@ -38,6 +38,11 @@ def test_conversations_are_summed_by_local_day_and_model():
     models = {m["model"]: m for m in out["models"]}
     assert models["claude-haiku-5-5"]["conversations"] == 2 and models["gemini-3.1-flash-lite"]["priced"] is False
     assert models["gemini-3.1-flash-lite"]["cost"] is None and out["estimate"] == "upper_bound"
+    # the average conversation: of the three with a price (the Gemini one has none), and on each model
+    assert models["claude-haiku-5-5"]["average_cost"] == 0.002 and models["claude-sonnet-5-5"]["average_cost"] == 0.04
+    assert models["gemini-3.1-flash-lite"]["average_cost"] is None
+    assert out["total"]["average_cost"] == round(out["total"]["cost"] / 3, 4)
+    assert summarize([], 7, TODAY, TZ)["total"]["average_cost"] is None
 
 
 class UsageAuth(TierAuth):

@@ -1592,8 +1592,11 @@ def test_monitoring_shows_what_the_tutor_cost(site):
     r = site("boss@x.com", TUTOR_USAGE_CARD)
     assert r["title"] == "💬 יאללה נדבר: שימוש ועלות"
     # Sonnet: 0.2 + 0.2 = $0.40; Haiku: 0.005 + 0.0025 = $0.0075, so $0.41 in all
-    assert r["tiles"][:2] == [["עלות משוערת", "$0.41"], ["היום", "$0.41"]] and r["tiles"][2:] == [["שיחות", "2"], ["משפטים", "14"]]
-    assert r["models"][0].startswith("claude-sonnet-5-5: שיחה אחת") and r["models"][0].endswith("$0.40")
+    assert r["tiles"] == [["עלות משוערת", "$0.41"], ["ממוצע לשיחה", "$0.204"], ["היום", "$0.41"], ["שיחות", "2"],
+                          ["משפטים", "14"]]
+    # the models in use, each with what one conversation cost on it
+    assert r["models"][0].startswith("claude-sonnet-5-5 · שיחה אחת · ממוצע לשיחה $0.400 · סך הכול $0.40")
+    assert r["models"][1].startswith("claude-haiku-5-5 · שיחה אחת · ממוצע לשיחה 0.75¢")
     assert r["rows"] == 2   # the header and today
 
 TUTOR_FEEDBACK_FORM = """

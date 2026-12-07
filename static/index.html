@@ -9533,6 +9533,7 @@ function drawTutorUsage(box){
   pick.onchange=()=>{ tutorUsageDays=+pick.value; TUTOR_USAGE=null; draw(); };
   const body=mark("",""); card.append(pick,body); box.append(card);
   const usd=v=>v==null?"—":v<0.01&&v>0?"פחות מ־$0.01":`$${v.toFixed(2)}`, n=v=>Number(v||0).toLocaleString("he-IL");
+  const usdFine=v=>v==null?"—":v>0&&v<0.01?`${(v*100).toFixed(2)}¢`:`$${v.toFixed(v<1?3:2)}`;   // a conversation's few cents
   function draw(){
     body.replaceChildren();
     if(tutorUsageError){ body.append(mark("note","לא ניתן לטעון: "+tutorUsageError,"p")); return; }
@@ -9546,17 +9547,24 @@ function drawTutorUsage(box){
     const u=TUTOR_USAGE;
     if(u.setup){ body.append(mark("note","הטבלה tutor_chats עוד לא קיימת, ולכן אין נתוני שימוש.","p")); return; }
     const t=u.total, today=u.daily[0]||{}, tiles=mark("usage-tiles","");
-    for(const [label,value] of [["עלות משוערת",usd(t.cost)],["היום",usd(today.cost)],["שיחות",n(t.conversations)],["משפטים",n(t.turns)]]){
+    for(const [label,value] of [["עלות משוערת",usd(t.cost)],["ממוצע לשיחה",usdFine(t.average_cost)],["היום",usd(today.cost)],["שיחות",n(t.conversations)],["משפטים",n(t.turns)]]){
       const tile=mark("usage-tile",""); tile.append(mark("",value,"b"),mark("",label,"small")); tiles.append(tile);
     }
     body.append(tiles);
     if(u.model_now) body.append(mark("meta",`המודל עכשיו: ${u.model_now}`,"p"));
-    body.append(tutorVoices(()=>{ if(card.isConnected) draw(); }),sttCompare(()=>{ if(card.isConnected) draw(); }));
-    if(t.conversations&&u.models.length){
-      const list=mark("usage-models","","ul");
-      for(const m of u.models) list.append(mark("",`${m.model}: ${m.conversations===1?"שיחה אחת":n(m.conversations)+" שיחות"} · ${n(m.input_tokens)} טוקני קלט · ${n(m.output_tokens)} טוקני פלט · ${m.priced?usd(m.cost):"אין מחיר במחירון"}`,"li"));
-      body.append(list);
+    if(t.conversations&&u.models.length){   // the models the period's conversations ran on, with what one cost on each
+      const box=mark("tutor-models",""), list=mark("usage-models","","ul");
+      box.append(mark("","🤖 המודלים שבשימוש","h3"));
+      for(const m of u.models){
+        const li=document.createElement("li");
+        li.append(mark("",m.model,"b"),` · ${m.conversations===1?"שיחה אחת":n(m.conversations)+" שיחות"} · `+
+          (m.priced?`ממוצע לשיחה ${usdFine(m.average_cost)} · סך הכול ${usd(m.cost)}`:"אין מחיר במחירון")+
+          ` · ${n(m.input_tokens)} טוקני קלט · ${n(m.output_tokens)} טוקני פלט`);
+        list.append(li);
+      }
+      box.append(list); body.append(box);
     }
+    body.append(tutorVoices(()=>{ if(card.isConnected) draw(); }),sttCompare(()=>{ if(card.isConnected) draw(); }));
     const days=mark("sec","","details"), sum=mark("","לפי ימים","summary"), table=mark("usage-days","","table");
     const head=document.createElement("tr"); for(const h of ["יום","שיחות","משפטים","טוקנים","עלות"]) head.append(mark("",h,"th")); table.append(head);
     for(const d of u.daily.filter(d=>d.conversations)){
