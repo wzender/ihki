@@ -580,7 +580,8 @@ def test_arabic_vowel_signs_on_hebrew_letters_become_hebrew_points():
     words = (("السلام", "אֵ(ל)סַּלַאם", "שלום"), ("عليكم", marked, "עליכם"))
     with client(TutorAuth(), FakeClient(script={1: answer(words=words)})) as c:
         reply = start(c).json()["message"]
-    assert reply["tr"] == "אֵ(ל)סַّלַאם עַלַיְכֻם" and not any("ً" <= ch <= "ْ" and ch != "ّ" for ch in reply["tr"])
+    from app.tutor import TR_OF, norm   # words the course has: written as the course writes them
+    assert reply["tr"] == f"{TR_OF[norm('السلام')]} {TR_OF[norm('عليكم')]}" and not any("ً" <= ch <= "ْ" and ch != "ّ" for ch in reply["tr"])
 
 
 def test_the_chosen_voices_own_sample_is_given_for_each_part(voices, monkeypatch):
@@ -663,3 +664,16 @@ def test_the_last_turn_tells_a_manager_what_the_conversation_cost_and_a_student_
     assert turns[-1]["usage"] == {"model": DEFAULT_MODEL, "input_tokens": 100 * calls, "output_tokens": 20 * calls,
                                   "cost": cost(DEFAULT_MODEL, 100 * calls, 20 * calls)}
     assert "usage" not in for_viewer(turns[-1], manager=False) and for_viewer(turns[-1], manager=True) == turns[-1]
+
+
+@pytest.mark.parametrize("ar, model, shown", [
+    ("الخير", "אֵלְכֵּיר", "אֵלְחֵ'יר"),       # a wrong letter (כּ for خ): the course's spelling
+    ("صباح", "צְבַאח", "צַבַּאח"),             # the course's word with other points: the course's
+    ("اسمك؟", "אִסְמַ-כּ?", "אִסְמַ-כּ?"),     # a pronoun ending: its vowel goes by the student, the model's stays
+    ("انتِ", "אִנְתִי", "אִנְתִי"),            # a form the course has another way (the feminine): the model's
+    ("رامي", "רַאמִי", "רַאמִי"),              # a word the course does not have: the model's
+])
+def test_a_word_the_course_has_is_shown_as_the_course_writes_it(ar, model, shown):
+    """A teacher's note: צְבַאח אֵלְכֵּיר for صباح الخير."""
+    from app.tutor import checked_tr
+    assert checked_tr(ar, model) == shown

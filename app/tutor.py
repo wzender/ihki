@@ -226,6 +226,57 @@ AR_LETTER = {"ا": "א", "أ": "א", "إ": "א", "آ": "א", "ٱ": "א", "ء": "
 FINAL = {"מ": "ם", "נ": "ן", "פ": "ף", "צ": "ץ"}
 
 
+def course_tr(ar: str) -> str | None:
+    """How the course writes this Arabic word in Hebrew letters (with و or ال before a word it has), or None."""
+    w = norm(ar)
+    if TR_OF.get(w):
+        return TR_OF[w]
+    for pre in ("و", "ال"):
+        if w.startswith(pre) and TR_OF.get(w[len(pre):]):
+            return {"و": "וּ", "ال": "אֵל"}[pre] + TR_OF[w[len(pre):]]
+    return None
+
+
+HE_FINAL = str.maketrans("ךםןףץ", "כמנפצ")
+WEAK_HE, WEAK_AR = set("אויה"), set("اأإآٱءئؤىويةه")   # the letters a reading may add, drop or spell as a vowel
+
+
+def _skeleton(tr: str) -> str:
+    """Hebrew letters alone (and the geresh, which makes another letter of one), without points or hyphens."""
+    return re.sub(r"[^א-ת']", "", tr.replace("׳", "'")).translate(HE_FINAL)
+
+
+def _consonants_he(tr: str) -> str:
+    return "".join(ch for ch in _skeleton(tr) if ch not in WEAK_HE)
+
+
+def _consonants_ar(ar: str) -> str:
+    """The Arabic word's strong letters as the course writes them in Hebrew ones (خ → ח', ض → ד), for `_consonants_he`."""
+    out = ""
+    for ch in norm(ar):
+        if ch in WEAK_AR or not ARABIC.match(ch):
+            continue
+        out += AR_LETTER.get(ch, ch)
+    return _consonants_he(out)
+
+
+def checked_tr(ar: str, tr: str) -> str:
+    """The model's reading of a word, held to the course (a teacher's note: צְבַאח אֵלְכֵּיר for صباح الخير):
+    - its letters do not fit the Arabic word's (כּ for خ): the course's spelling, when the course has the word;
+    - it is the course's word with other points only (צְבַאח for צַבַּאח): the course's points, unless the course word
+      ends in a pronoun (-כּ, -י), whose vowel goes by whom it speaks to;
+    otherwise the model's, which may be a form the course never wrote (a feminine, a conjugation)."""
+    tail = tr[len(tr.rstrip(PUNCT + "?")):]
+    course = course_tr(ar)
+    if not course or not ARABIC.search(ar):
+        return tr
+    if _consonants_he(tr) != _consonants_ar(ar) and _consonants_he(course) == _consonants_ar(ar):
+        return no_dagesh(course) + tail
+    if _skeleton(tr) == _skeleton(course) and "-" not in course:
+        return no_dagesh(course) + tail
+    return tr
+
+
 def letters(text: str) -> str:
     """Arabic as the student said it (what a recognizer wrote, in Arabic letters) in Hebrew letters, as the course writes
     it: a word the course has (with a prefix such as و or ال, or without) as the course spells it, any other letter by
@@ -603,6 +654,8 @@ class Tutor:
                 continue
             if ARABIC.search(tr):   # Arabic letters in the Hebrew ones: the course's own reading of the word, if it has it
                 tr = TR_OF.get(norm(ar), re.sub(r"[؀-ۿ]+", "", tr).strip() or "…") + tr[len(tr.rstrip(PUNCT + "?")):]
+            else:
+                tr = checked_tr(ar, tr)
             words.append({"ar": ar, "tr": tr, "he": w["he"].strip(), "new": not w["name"] and not is_known(ar, forms)})
         return {"ar": " ".join(w["ar"] for w in words), "tr": " ".join(w["tr"] for w in words),
                 "he": data["he"].strip(), "words": [{k: w[k] for k in ("tr", "he", "new")} for w in words]}
