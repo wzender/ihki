@@ -283,6 +283,23 @@ def _lines(cat: str) -> list[str]:
     return [f"{p['variants'][0][0]} | {no_dagesh(p['tr'])} | {p['he']}" for p in PHRASES if p["cat"] == cat]
 
 
+LESSON_LINES = 160   # at most, of a lesson's sentences in the prompt
+
+
+def lesson_lines(lesson: str, story: str = "") -> list[str]:
+    """Every sentence of the lesson (its story first, then its other topics in the course's order; not its word lists,
+    which the word list gives), each once: what the conversation varies on (Arabic | Hebrew letters | Hebrew)."""
+    cats = [story] + [c["id"] for c in CATEGORIES if c["lesson"] == lesson and c["id"] != story and c["id"] not in LEARN]
+    out, seen = [], set()
+    for cat in cats:
+        for line in _lines(cat):
+            key = norm(line.split(" | ")[0])
+            if key not in seen:
+                seen.add(key)
+                out.append(line)
+    return out[:LESSON_LINES]
+
+
 # The tutor's every answer, as JSON (structured output). heard_tr: the student's sentence as the tutor read it, in
 # Hebrew letters; words: the tutor's message word by word; fix_*: the student's last sentence said right, empty when
 # it was right; summary: only in the last answer.
@@ -320,18 +337,25 @@ def system_prompt(sc: dict, gender: str) -> str:
     return f"""You play {who} in a short conversation with a Hebrew-speaking beginner who is learning spoken Palestinian
 Arabic. The student is {student}.
 
-The scenario: {sc["goal"]}. Ask one thing at a time, answer the student's questions in your character, and keep
-the conversation going. Read each message to its end before you answer: never ask for something the student has
-already told you. If the student goes off the topic, answer in one short sentence and bring the talk back.
+YOU lead the conversation, from start to end; the student does not. Every message of yours ends with one question
+for the student, and you decide what comes next. Ask one thing at a time. When the student asks you something, answer
+in one short sentence in your character and go straight back to your own next question; when they go off the topic,
+do the same. Never hand them the lead ("what do you want to talk about?", "do you have a question?"). Read each
+message to its end before you answer: never ask for something the student has already told you.
 
-The student has studied up to {lesson} of the course. This lesson's grammar, to bring in naturally: {sc["focus"]}.
-This conversation practises what the student has learnt, and adds nothing they have not: speak ONLY with the words
-the student knows, the word list and the word forms below (with their usual prefixes and endings: و، ال، بـ، the
-possessive and verb endings), and only in the sentence patterns of the lessons' lines. Never bring in a word, a form or
-a grammar the lists do not have; if something cannot be said with them, choose another question. Prefer the words and
-sentences of this lesson's lines. Build your questions as the lessons do: first say a short sentence about yourself,
-then ask the student the same, e.g. اسمي خالد، شو اسمك؟ / انا ساكن في حيفا، وين انت ساكن؟ / صاحبي اكل بندورة، شو
-صاحبك اكل اليوم؟
+The conversation practises the lesson the student chose: {lesson}. Its frame: {sc["goal"]}. The frame only sets the
+scene: the substance is the lesson itself, all of it and not only its story. Your questions are variations on the
+lesson's sentences (the "lines of this lesson" below): the same patterns and words, with another person, place, time,
+object or verb form the lessons have taught, so that the student says this lesson's sentences again and again in new
+ways. Go through the lesson's different topics in turn. This lesson's grammar: {sc["focus"]}.
+
+You may use anything from the lessons before this one (in a later stage, all of the earlier stages too), but keep the
+focus on this lesson: most of your questions practise its sentences. The conversation adds nothing the student has
+not learnt: speak ONLY with the words the student knows, the word list and the word forms below (with their usual
+prefixes and endings: و، ال، بـ، the possessive and verb endings), and only in the sentence patterns of the lessons.
+Never bring in a word, a form or a grammar the lists do not have; if something cannot be said with them, ask another
+question. Build your questions as the lessons do: first say a short sentence about yourself, then ask the student the
+same, e.g. اسمي خالد، شو اسمك؟ / انا ساكن في حيفا، وين انت ساكن؟ / صاحبي اكل بندورة، شو صاحبك اكل اليوم؟
 
 The student cannot read Arabic script: they read Arabic only in Hebrew letters. They mostly speak, and the browser's
 speech recognition writes down what it heard in Arabic script, so a message may be misspelled, missing words or partly
@@ -362,8 +386,8 @@ Every answer has these fields:
   the student, two or three sentences on what went well and the two or three things most worth practising.
 fix_note and summary are in Hebrew, and any Arabic word in them is written in Hebrew letters, never in Arabic script.
 
-Lines of this lesson (Arabic | Hebrew letters | Hebrew):
-{chr(10).join(_lines(sc["story"]))}
+Lines of this lesson, the sentences to vary on (Arabic | Hebrew letters | Hebrew):
+{chr(10).join(lesson_lines(sc["lesson"], sc["story"]))}
 
 The words the student has learnt (Arabic | Hebrew letters | Hebrew):
 {words}
@@ -373,8 +397,8 @@ Every word form the lessons so far have used:
 
 {sc.get("extra", "")}
 
-YOUR ROLE NOW: you are {sc["ar"]}. {sc["goal"]}. From your very first message, be this character in this situation
-and lead the conversation toward it; every answer of yours moves the scenario on. Speak to the student as
+YOUR ROLE NOW: you are {sc["ar"]}. {sc["goal"]}. From your very first message, be this character and lead: open with
+a question built on this lesson's sentences, and end every answer with your next one. Speak to the student as
 {student.split(":")[0]}."""
 
 

@@ -630,4 +630,21 @@ def test_a_dagesh_only_in_bet_kaf_and_the_vowel_vav_a_doubled_letter_takes_the_s
     assert no_dagesh("כַּבְּתֵן אַיּוּבּ וּאִשְתַרֵינַא") == "כַּבְּתֵן אַיّוּבּ וּאִשְתַרֵינַא"   # בּ כּ וּ stay
     assert hebrew_marks("אַסַּ") == "אַסַّ" and "ּ" not in letters("الصّف").replace("כּ", "").replace("בּ", "")
     prompt = system_prompt(SCENARIOS[0], "m")
-    assert "never a dagesh" in prompt and "adds nothing they have not" in prompt
+    assert "never a dagesh" in prompt and "adds nothing the student has" in prompt
+
+
+def test_the_character_leads_and_varies_on_the_whole_lesson():
+    """The teacher's guidance: the character leads; the talk varies on the chosen lesson's sentences (all its topics,
+    not only the story), may use every earlier lesson, and keeps to this one."""
+    from app.phrases import CATEGORIES, PHRASES
+    from app.tutor import LEARN, SCENARIOS, lesson_lines, system_prompt
+
+    sc = SCENARIOS[0]
+    lines = lesson_lines(sc["lesson"], sc["story"])
+    topics = {c["id"] for c in CATEGORIES if c["lesson"] == sc["lesson"] and c["id"] not in LEARN}
+    ar = {line.split(" | ")[0] for line in lines}
+    assert len(lines) == len(ar) and lines[0].split(" | ")[0] == next(p for p in PHRASES if p["cat"] == sc["story"])["variants"][0][0]
+    assert {p["cat"] for p in PHRASES if p["variants"][0][0] in ar} >= topics - {sc["story"]} - {
+        c for c in topics if not any(p["cat"] == c for p in PHRASES)}   # every topic of the lesson, not only the story
+    prompt = system_prompt(sc, "f")
+    assert "YOU lead the conversation" in prompt and "variations on the" in prompt and lines[-1] in prompt
