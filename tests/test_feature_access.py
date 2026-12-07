@@ -196,7 +196,8 @@ def test_descriptions_do_not_claim_a_tiers_features():
         assert "list_feature_access" in tools[name] and "games but יאללה נדבר" not in tools[name]
     assert set(FEATURES) == {"games.yalla_nedaber", "games.all", "games.verb", "games.eitan", "games.falling",
                              "games.bubble", "games.camel", "practice", "path", "path.all_lessons", "library.all_sections",
-                             "tutor.eleven_stt", "tutor.eleven_agent", "tutor.all_scenarios", "tutor.morning"}
+                             "tutor.eleven_stt", "tutor.eleven_agent", "tutor.all_scenarios", "tutor.morning",
+                             "tutor.cost"}
 
 
 def test_the_permission_screen_switches_a_group_and_one_account(monkeypatch):
@@ -356,3 +357,8 @@ def test_an_accounts_exception_is_refused_where_it_should_be(monkeypatch):
     assert not call(guide, "get_user_feature_access", {"email": "student@example.com"})["ok"]
     assert not call(guide, "prepare_user_feature_access_change", args)["ok"]
     assert not call(guide, "publish_user_feature_access_change", {"approval_id": "x"})["ok"]
+
+
+def test_the_conversations_cost_is_the_managers_and_any_account_given_it():
+    from app.access import FEATURES, OVERRIDE_FEATURES
+    assert FEATURES["tutor.cost"][1] == {"admin": True, "student": False} and OVERRIDE_FEATURES["tutor.cost"] == ("tutor.cost",)

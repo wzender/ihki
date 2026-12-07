@@ -790,6 +790,10 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(403, refused("tutor.use"))
         return app.state.auth
 
+    def sees_cost(user: dict | None) -> bool:
+        """Whether the conversation's summary shows this account what it cost (tutor.cost: the managers', or given)."""
+        return app.state.auth is None or has_permission(user, "tutor.cost")
+
     def talk_cards(user: dict | None) -> None:
         """יאללה נדבר's own scenarios: not for an account that has the daily talk alone."""
         if app.state.auth is not None and not has_permission(user, "tutor.use"):
@@ -3953,7 +3957,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(502, str(e))
         if user and app.state.auth:
             tasks.add_task(app.state.auth.save_tutor_chat, chat.row())
-        return tutor_for_viewer(result, bool(user and user["teacher"]))
+        return tutor_for_viewer(result, sees_cost(user))
 
     @app.post("/api/tutor/feedback", dependencies=[Depends(talks)])
     def tutor_feedback(background: BackgroundTasks, body: dict = Body(...), user: dict | None = Depends(signed_in)):
@@ -4660,8 +4664,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         chat = t.get(chat_id, user["id"] if user else None)
         if chat is None:
             raise HTTPException(410, "השיחה הזו כבר לא פעילה")
-        manager = bool(user and user["teacher"])
-        return {"turns": [tutor_for_viewer(x, manager) for x in chat.live[since:]], "done": chat.done}
+        cost = sees_cost(user)
+        return {"turns": [tutor_for_viewer(x, cost) for x in chat.live[since:]], "done": chat.done}
 
     async def agent_llm(request: Request, tasks: BackgroundTasks):
         """The live call's model (see tutor_agent.py): the agent's request in, the tutor's turn run on the student's

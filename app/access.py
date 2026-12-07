@@ -69,7 +69,8 @@ OVERRIDE_FEATURES = {"practice": ("practice.use", "exercises.use"), "games": ("g
                      "games.camel": ("games.camel",), "path.all_lessons": ("exercises.use_all",),
                      "library.all_sections": (),   # every library section, instead of the classes' own
                      "tutor.eleven_stt": ("tutor.eleven_stt",), "tutor.eleven_agent": ("tutor.eleven_agent",),
-                     "tutor.all_scenarios": ("tutor.all_scenarios",), "tutor.morning": ("tutor.morning",)}
+                     "tutor.all_scenarios": ("tutor.all_scenarios",), "tutor.morning": ("tutor.morning",),
+                     "tutor.cost": ("tutor.cost",)}
 
 
 # The learner features a tier has or not: key -> (Hebrew name, default per tier, the permissions it gives).
@@ -103,12 +104,16 @@ FEATURES: dict[str, tuple[str, dict[str, bool], tuple[str, ...]]] = {
     # mistakes, new words); it needs no יאללה נדבר
     "tutor.morning": ("השיחה היומית (מורה שמכיר אותך)", {"admin": True, "student": False},
                       ("tutor.morning",)),
+    # the estimated cost of a conversation (יאללה נדבר, השיחה היומית) in its summary: the managers', and whoever is given it
+    "tutor.cost": ("יאללה נדבר והשיחה היומית: העלות המשוערת בסיכום השיחה", {"admin": True, "student": False},
+                   ("tutor.cost",)),
 }
 # a per-account exception (clean_overrides) of the same thing as a tier's feature
 OVERRIDE_OF_FEATURE = {"games.yalla_nedaber": "tutor", "games.all": "games", "practice": "practice", "path": "path",
                        **{k: k for k in ("games.verb", "games.eitan", "games.falling", "games.bubble", "games.camel",
                                          "path.all_lessons", "library.all_sections", "tutor.eleven_stt",
-                                         "tutor.eleven_agent", "tutor.all_scenarios", "tutor.morning")}}
+                                         "tutor.eleven_agent", "tutor.all_scenarios", "tutor.morning",
+                                         "tutor.cost")}}
 CREATE_FEATURE_ACCESS = (
     "create table public.feature_access (tier text not null check (tier in ('admin','teacher','student')), "
     "feature_key text not null, enabled boolean not null, updated_by uuid, "

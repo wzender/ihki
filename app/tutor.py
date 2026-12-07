@@ -455,14 +455,15 @@ a question built on this lesson's sentences, and end every answer with your next
 
 def usage_of(chat) -> dict:
     """What a conversation took: its model, tokens and the estimated dollars (an upper bound, as tutor_usage's; None
-    for a model without a listed price). For the managers only: the endpoints drop it for a student (`for_viewer`)."""
+    for a model without a listed price). For an account with tutor.cost only (the managers', or given): the endpoints
+    drop it for any other (`for_viewer`)."""
     from .tutor_usage import cost
     return {"model": chat.model, "input_tokens": chat.input_tokens, "output_tokens": chat.output_tokens,
             "cost": cost(chat.model, chat.input_tokens, chat.output_tokens)}
 
 
 def for_viewer(turn: dict, manager: bool) -> dict:
-    """A turn as its viewer gets it: a student never sees what the conversation cost."""
+    """A turn as its viewer gets it: what the conversation cost only for an account that may see it."""
     return turn if manager or "usage" not in turn else {k: v for k, v in turn.items() if k != "usage"}
 
 
