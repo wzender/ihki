@@ -113,7 +113,7 @@ body.lib-only #nav button:not([data-view="refer"]),body.lib-only #homeBtn,body.l
 .fb-inbox .fb-image{display:inline-block;margin:4px 0}.fb-inbox .fb-image img{max-height:160px;max-width:min(100%,260px);border-radius:8px;border:1px solid var(--line);display:block}
 .course-status code{display:block;white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px;max-height:220px;overflow:auto}
 .course-versions{margin:4px 0;padding-inline-start:20px;font-size:14px}
-.tutor-usage select{margin:0 0 8px}.usage-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:6px 0}
+.tc-cost{font-size:13px;color:var(--muted);margin:4px 0 8px}.tutor-usage select{margin:0 0 8px}.usage-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:6px 0}
 .usage-tile{border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--surface);display:flex;flex-direction:column;gap:2px}.usage-tile b{font-size:20px}.usage-tile small{color:var(--muted)}
 .usage-models{margin:6px 0;padding-inline-start:20px;font-size:14px}.usage-days{border-collapse:collapse;font-size:14px;margin:6px 0}.usage-days :is(td,th){padding:3px 8px;border-bottom:1px solid var(--line);text-align:start}
 .tc-fb{display:flex;flex-direction:column;gap:10px;text-align:start}.tc-fb h3{margin:0}.tc-fb p{margin:0}
@@ -4399,19 +4399,25 @@ function tcSend(text){   // the student's sentence goes at once; false when it c
       setTr(mine.querySelector(".heard"),d.heard||text);
       if(d.fix) tcFix(mine,d.fix);
       tcTutor({...d.reply,fix:d.fix}); tcCount(d.turn,d.turns);
-      if(d.done) tcEnd(d.summary);
+      if(d.done) tcEnd(d.summary,d.usage);
       tcLock(false);
     })
     .catch(()=>{ if(!tc) return; typing.remove(); mine.remove(); tcNote("השרת לא זמין. נסו שוב.","bad"); tcLock(false); if(tc.dialog) tcDialogPause(); });
   return true;
 }
-function tcEnd(summary){   // the conversation's last turn: its summary, a new one, and a note on how it went
+function tcEnd(summary,usage){   // the conversation's last turn: its summary, a new one, and a note on how it went
   tc.done=true;
   const end=mark("tc-sys end","","div"); end.append(mark("","סיכום השיחה","h3"));
   if(summary) end.append(mark("",summary,"p"));
+  if(usage) end.append(mark("tc-cost",tcCostLine(usage),"p"));   // a manager's only: what this conversation cost
   const again=mark("btn primary","שיחה חדשה","button"); again.onclick=()=>openTutorChat(tc.s);
   const tell=mark("btn","💬 משוב על השיחה","button"); tell.onclick=()=>{ tell.remove(); end.after(tcFeedback()); tcScroll(); };
   end.append(again,tell); tc.log.append(end); tcScroll();
+}
+function tcCostLine(u){   // "עלות משוערת: 0.84¢ · claude-haiku-5-5 · 160,000 טוקנים"
+  const c=u.cost, tokens=(u.input_tokens||0)+(u.output_tokens||0);
+  const money=c==null?"אין מחיר במחירון":c<0.01?`${(c*100).toFixed(2)}¢`:`$${c.toFixed(c<1?3:2)}`;
+  return `עלות משוערת: ${money} · ${u.model} · ${tokens.toLocaleString("he-IL")} טוקנים`;
 }
 /* A live voice call (a trial, POST /api/tutor/live): an ElevenLabs agent hears the student and speaks; our tutor writes
    each answer, and its turn (the Hebrew letters, the translation, a correction, the summary) is fetched and shown here as
@@ -4471,7 +4477,7 @@ async function tcCallPull(){   // the call's turns the page has not shown yet
       if(turn.error){ tcNote(`${turn.error} (${turn.said})`,"bad"); continue; }
       const mine=tcStudent(); setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
       tcTutor({...turn.reply,fix:turn.fix}); tcCount(turn.turn,turn.turns);
-      if(turn.done&&!t.done){ tcEnd(turn.summary); setTimeout(()=>{ if(tc===t&&t.call) tcHangUp(); },6000); }   // after the goodbye is said
+      if(turn.done&&!t.done){ tcEnd(turn.summary,turn.usage); setTimeout(()=>{ if(tc===t&&t.call) tcHangUp(); },6000); }   // after the goodbye is said
     }
   }finally{ t.pulling=false; if(t.pullAgain){ t.pullAgain=false; tcCallPull(); } }
 }

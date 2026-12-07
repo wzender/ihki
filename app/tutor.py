@@ -402,6 +402,19 @@ a question built on this lesson's sentences, and end every answer with your next
 {student.split(":")[0]}."""
 
 
+def usage_of(chat) -> dict:
+    """What a conversation took: its model, tokens and the estimated dollars (an upper bound, as tutor_usage's; None
+    for a model without a listed price). For the managers only: the endpoints drop it for a student (`for_viewer`)."""
+    from .tutor_usage import cost
+    return {"model": chat.model, "input_tokens": chat.input_tokens, "output_tokens": chat.output_tokens,
+            "cost": cost(chat.model, chat.input_tokens, chat.output_tokens)}
+
+
+def for_viewer(turn: dict, manager: bool) -> dict:
+    """A turn as its viewer gets it: a student never sees what the conversation cost."""
+    return turn if manager or "usage" not in turn else {k: v for k, v in turn.items() if k != "usage"}
+
+
 def spoken(chat, n: int, part: str = "") -> str:
     """What the tutor says aloud for its `n`th message: the message's Arabic, and before it, when the student's sentence
     it answers was corrected, the right sentence alone (no word the student has not learnt), so it is heard said right.
@@ -618,8 +631,11 @@ class Tutor:
         heard = hebrew_marks(data["heard_tr"].strip()) or text
         chat.log.append({"from": "student", "text": text, "tr": heard, **({"fix": fix} if fix else {})})
         chat.log.append({"from": "tutor", **reply, **({"summary": summary} if summary else {})})
-        return {"heard": heard, "reply": reply, "fix": fix, "summary": summary or None, "turn": chat.turns,
-                "turns": MAX_TURNS, "done": chat.done}
+        out = {"heard": heard, "reply": reply, "fix": fix, "summary": summary or None, "turn": chat.turns,
+               "turns": MAX_TURNS, "done": chat.done}
+        if chat.done:
+            out["usage"] = usage_of(chat)
+        return out
 
     def _answer(self, chat: Chat, messages: list[dict]) -> dict:
         """Asks the model and keeps the exchange in the conversation's history (only once it has answered)."""

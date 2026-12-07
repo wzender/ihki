@@ -648,3 +648,18 @@ def test_the_character_leads_and_varies_on_the_whole_lesson():
         c for c in topics if not any(p["cat"] == c for p in PHRASES)}   # every topic of the lesson, not only the story
     prompt = system_prompt(sc, "f")
     assert "YOU lead the conversation" in prompt and "variations on the" in prompt and lines[-1] in prompt
+
+
+def test_the_last_turn_tells_a_manager_what_the_conversation_cost_and_a_student_never():
+    from app.tutor import DEFAULT_MODEL, for_viewer
+    from app.tutor_usage import cost
+
+    with client(TutorAuth(), FakeClient()) as c:
+        opened = start(c).json()
+        turns = [c.post("/api/tutor/turn", json={"id": opened["id"], "text": f"جملة {k}"}, headers=bearer("teacher")).json()
+                 for k in range(MAX_TURNS)]
+    assert all("usage" not in t for t in turns[:-1])   # only the end says it
+    calls = MAX_TURNS + 1   # the opening and each sentence, 100 tokens in and 20 out each
+    assert turns[-1]["usage"] == {"model": DEFAULT_MODEL, "input_tokens": 100 * calls, "output_tokens": 20 * calls,
+                                  "cost": cost(DEFAULT_MODEL, 100 * calls, 20 * calls)}
+    assert "usage" not in for_viewer(turns[-1], manager=False) and for_viewer(turns[-1], manager=True) == turns[-1]

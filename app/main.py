@@ -73,6 +73,7 @@ from .tts import TUTOR_MODEL, TUTOR_MODELS, last_stt
 from .tts import (BASELINE_VOICES, ELEVEN_MODEL, FALLBACK_OFF, ELEVEN_PREFIX, STT_MAX_BYTES, ElevenLabsTTS, eleven_transcribe, load_elevenlabs, LINE_VOICES, RAEF_VOICE_ID, VOICES, SawtakTTS, TTSUnavailable, load_tts,
                   playback_voices, voice_name)
 from .tutor import letters as tutor_letters
+from .tutor import for_viewer as tutor_for_viewer
 from .tutor import (BY_ID, DAILY_LIMIT, MAX_TEXT, MAX_TURNS, SCENARIOS, Tutor, TutorLimit,
                     TutorUnavailable, CREATE_TUTOR_CHATS, default_model as default_tutor_model, load_tutor,
                     vocabulary as tutor_vocabulary, scenario_of, spoken as tutor_spoken)
@@ -3936,7 +3937,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(502, str(e))
         if user and app.state.auth:
             tasks.add_task(app.state.auth.save_tutor_chat, chat.row())
-        return result
+        return tutor_for_viewer(result, bool(user and user["teacher"]))
 
     @app.post("/api/tutor/feedback", dependencies=[Depends(require("tutor.use"))])
     def tutor_feedback(background: BackgroundTasks, body: dict = Body(...), user: dict | None = Depends(signed_in)):
@@ -4642,7 +4643,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         chat = t.get(chat_id, user["id"] if user else None)
         if chat is None:
             raise HTTPException(410, "השיחה הזו כבר לא פעילה")
-        return {"turns": chat.live[since:], "done": chat.done}
+        manager = bool(user and user["teacher"])
+        return {"turns": [tutor_for_viewer(x, manager) for x in chat.live[since:]], "done": chat.done}
 
     async def agent_llm(request: Request, tasks: BackgroundTasks):
         """The live call's model (see tutor_agent.py): the agent's request in, the tutor's turn run on the student's

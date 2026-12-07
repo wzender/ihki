@@ -3081,3 +3081,19 @@ def test_holding_the_microphone_records_until_it_is_let_go(site):
     assert r["recording"] and r["hold"] and "עזבו כדי לסיים" in r["status"]
     assert r["afterSilence"] is True   # a pause while held is not the end
     assert r["released"] == "inactive" and r["stops"] == 1 and not r["holdAfter"]   # let go: it ends, once (the click after it is not a tap)
+
+
+TUTOR_END_COST = """
+await sleep(800);
+tc={id:"chat-1",log:document.createElement("div"),s:{}}; document.body.append(tc.log);
+tcEnd("כל הכבוד",{model:"claude-haiku-5-5",input_tokens:150000,output_tokens:3000,cost:0.0165});
+out.manager=tc.log.querySelector(".tc-cost").textContent;
+tc={id:"chat-2",log:document.createElement("div"),s:{}}; document.body.append(tc.log);
+tcEnd("כל הכבוד"); out.student=!!tc.log.querySelector(".tc-cost");
+"""
+
+
+def test_the_conversations_end_shows_a_manager_its_estimated_cost(site):
+    r = site("dana@x.com", TUTOR_END_COST)
+    assert r["manager"] == "עלות משוערת: $0.017 · claude-haiku-5-5 · 153,000 טוקנים"
+    assert r["student"] is False   # without the usage (the server gives it to managers only): no line
