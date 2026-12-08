@@ -503,11 +503,10 @@ def spoken(chat, n: int, part: str = "") -> str:
     if chat.sc and chat.sc.get("id") == "morning":
         # the teacher's correction, said apart and slowly ("no." and the right sentence, a pause after each word), then
         # its message; the page plays them one after the other, with a chime before the correction
-        if part == "fix":   # "no. you said: <what they said>. you should say: <the right sentence, slowly>."
+        if part == "fix":   # "no. say: <the right sentence, slowly>." The mistake is never said again (a teacher's
+            # note: hearing it back is a nuisance); only the right way to say it
             she = chat.gender == "f"
-            wrong = str(before.get("text") or "").strip().rstrip(".!?؟")
-            said = f"{'انتِ قلتي' if she else 'انتَ قلت'}: {wrong}. " if wrong else ""
-            return f"لا. {said}{'لازم تقولي' if she else 'لازم تقول'}: " + "، ".join(right.split()) + "."
+            return f"لا. {'قولي' if she else 'قول'}: " + "، ".join(right.split()) + "."
         return text
     return f"{right}. {text}"
 
