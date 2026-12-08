@@ -577,6 +577,15 @@ def test_a_class_made_in_a_chat_studies_one_edition_named_in_its_preview():
     made = call(server, "prepare_class_change", {"operation": "create_class", "name": "ינואר ב",
                                                  "content_collection_ids": ["arabic-stage-11"]})
     assert made["ok"] and made["edition"] == "ינואר 2027"
+    named = call(server, "prepare_teacher_change", {"operation": "create_class", "name": "פברואר", "content_ids": ["1"],
+                                                    "edition": "פברואר 2026"})
+    assert named["ok"] and named["preview"]["edition"] == "פברואר 2026"
+    wrong = call(server, "prepare_teacher_change", {"operation": "create_class", "name": "שגויה", "content_ids": ["1"],
+                                                    "edition": "ינואר 2027"})
+    assert wrong["ok"] is False and "מהדורה אחרת" in wrong["error"]
+    wrong = call(server, "prepare_class_change", {"operation": "create_class", "name": "שגויה",
+                                                  "content_collection_ids": ["arabic-stage-1"], "edition": "ינואר 2027"})
+    assert wrong["ok"] is False and "מהדורה אחרת" in wrong["error"]
 
 
 def test_monitoring_tools_are_scoped_read_only_and_privacy_preserving():

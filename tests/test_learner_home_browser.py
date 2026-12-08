@@ -894,6 +894,8 @@ boxes.find(b=>b.value==="digital").click(); boxes.find(b=>b.value==="d2").click(
 document.getElementById("editForm").requestSubmit();
 await until(()=>sent);
 out.sent=sent.library_sections;
+out.edition=[document.getElementById("editEditionField").hidden, document.getElementById("editEdition").value,
+  [...document.getElementById("editEdition").options].map(o=>o.value), sent.edition];
 """
 
 
@@ -913,6 +915,7 @@ def test_permissions_are_two_groups_and_a_class_picks_its_library_sections(site)
     assert r["ticked"] == ["digital", "d1", "d2", "d3", "d4", "nitmaran", "avot"]
     assert r["locked"] == ["d1", "d2", "d3", "d4", "nitmaran"]
     assert r["sent"] == ["d2", "avot"]   # unticking the section frees its sub-sections; one picked alone
+    assert r["edition"] == [False, "פברואר 2026", ["פברואר 2026"], "פברואר 2026"]   # the class's edition, sent back as kept
 
 
 LOOKUP = """

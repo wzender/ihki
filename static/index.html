@@ -2383,6 +2383,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <label>שם הכיתה<input id="editName" required maxlength="80" placeholder="למשל: אוקטובר 2026" autocomplete="off"></label>
     <fieldset class="lpick"><legend>מפגשים קבועים<small>היום והשעה שבהם הכיתה נפגשת כל שבוע, למשל ימי רביעי ב־20:30. אפשר כמה.</small></legend>
       <div id="editMeets"></div><button class="btn" type="button" id="editMeetAdd">+ הוספת מפגש</button></fieldset>
+    <label id="editEditionField">מהדורת הקורס<select id="editEdition"></select><small class="meta">הכיתה לומדת במהדורה אחת: רק השלבים שלה מוצגים למטה.</small></label>
     <fieldset class="lpick"><legend>השיעורים<small>התלמידים של הכיתה רואים במסלול רק אותם. שיעור מקווקו עוד לא מוכן: הוא ייפתח לכיתה כשיהיה.</small></legend><div id="editLessons"></div></fieldset>
     <fieldset class="lpick"><legend>שיעורי בית<small>נושא לכל שיעורי בית, ותאריך הגשה אם רוצים. אפשר כמה, למשל הנושא האחרון של כל שיעור. התלמידים רואים כל אחד מסומן במסלול, עם הימים שנשארו; בפאנל רואים מי סיים.</small></legend>
       <div class="hwrow" id="editHwHead" aria-hidden="true"><span>שיעור</span><span>נושא</span><span>עד תאריך</span><span></span></div><div id="editHws"></div><button class="btn" type="button" id="editHwAdd">+ הוספת שיעורי בית</button></fieldset>
@@ -10168,6 +10169,7 @@ function drawClasses(classes){
     const facts=mark("facts","","dl"), fact=(what,...value)=>{ const dd=document.createElement("dd"); dd.append(...value); facts.append(mark("",what,"dt"),dd); };
     const math=isMathClass(c);
     fact("מקצוע",c.subject||"לא הוגדר");
+    if(!math&&c.edition) fact("מהדורה",c.edition);   // the course edition the class studies
     if((c.meetings||[]).length) fact("מפגשים",meetingsLine(c.meetings));
     if(math) fact("יחידות",unitsLine(c.lessons));
     else fact("שיעורים",lessonsLine(ALL_LESSONS.filter(l=>c.lessons.includes(l.id))));
@@ -10645,14 +10647,20 @@ function editClass(c){
   for(const box of [$("editHws").closest("fieldset"),$("editDailies").closest("fieldset")]) box.hidden=math;
   // the lessons by level: a level's box ticks all of it, its chips one lesson each; a new class starts with the first level
   const units=MATH_UNITS||[], groups=math?[{name:"מתמטיקה כיתה ט׳ · 5 יח״ל",items:units.map(u=>({id:u.id,label:u.name,title:`${u.count} מיומנויות`}))}]
-    :ALL_LEVELS.map(v=>({name:levelLabel(v,true),items:ALL_LESSONS.filter(l=>l.level===v.id).map(l=>({id:l.id,label:l.n!=null?String(l.n):l.name,soon:l.soon,title:l.soon?`${l.name}: עוד לא מוכן, ייפתח לכיתה כשיהיה`:l.name}))}));
+    :ALL_LEVELS.map(v=>({name:levelLabel(v,true),edition:v.edition,items:ALL_LESSONS.filter(l=>l.level===v.id).map(l=>({id:l.id,label:l.n!=null?String(l.n):l.name,soon:l.soon,title:l.soon?`${l.name}: עוד לא מוכן, ייפתח לכיתה כשיהיה`:l.name}))}));
   const pick=$("editLessons"), chosen=c?c.lessons:math?units.map(u=>u.id):ALL_LESSONS.filter(l=>l.level===(ALL_LEVELS[0]||{}).id).map(l=>l.id);
   pick.innerHTML="";
+  // the course edition the class studies: kept on it, or its lessons'; choosing one shows only its levels
+  const eds=[...new Set(ALL_LEVELS.map(v=>v.edition).filter(Boolean))], edSel=$("editEdition");
+  $("editEditionField").hidden=math||!eds.length;
+  edSel.replaceChildren(...eds.map(e=>new Option(e,e)));
+  edSel.value=(c&&c.edition)||editionOfLesson(chosen[0])||eds[0]||"";
+  const groupsOf=[];   // [the level's row, its edition]
   if(math&&!units.length) pick.append(mark("note","לא הצלחנו לטעון את יחידות המתמטיקה. לחצו „רענון” ונסו שוב.","p"));
   const days=()=>{ if(!math) dailyRows($("editDailies"),editLevels(),editDays); };
   for(const g of groups){
     const row=mark("lvl",""), head=mark("lvlhead","","label"), all=document.createElement("input"), chips=mark("chips",""), boxes=[];
-    all.type="checkbox"; head.append(all,g.name); row.append(head,chips); pick.append(row);
+    all.type="checkbox"; head.append(all,g.name); row.append(head,chips); pick.append(row); groupsOf.push([row,g.edition]);
     for(const it of g.items){
       const box=document.createElement("input"), lab=mark(it.soon?"soon":"","","label");
       box.type="checkbox"; box.value=it.id; box.checked=chosen.includes(it.id); boxes.push(box);
@@ -10662,6 +10670,9 @@ function editClass(c){
     all.onchange=()=>{ boxes.forEach(b=>b.checked=all.checked); sync(); days(); };
     boxes.forEach(b=>b.onchange=()=>{ sync(); days(); }); sync();
   }
+  const showEdition=()=>{ for(const [row,e] of groupsOf){ const other=!math&&eds.length>1&&e&&e!==edSel.value; row.hidden=other;
+      if(other) row.querySelectorAll("input").forEach(b=>{ b.checked=false; b.indeterminate=false; }); } days(); };
+  edSel.onchange=showEdition; showEdition();
   editDays=Object.fromEntries((c&&c.dailies||[]).map(d=>[d.video,d.date])); days();
   editLibrary=sectionPicker(CLASS&&CLASS.library_tree||[],c?c.library_sections||[]:["d1"],"מדור בספרייה");
   $("editLibrary").replaceChildren(editLibrary.el);
@@ -10715,7 +10726,8 @@ $("editForm").onsubmit=e=>{
   const homeworks=hwRows();
   if(homeworks.some(h=>!lessons.includes((ALL_CATS.find(c=>c.id===h.topic)||{}).lesson))){ $("editMsg").textContent="שיעורי הבית הם נושאים משיעורי הכיתה: סמנו את השיעור שלהם למעלה, או הסירו אותם."; return; }
   if(new Set(homeworks.map(h=>h.topic)).size<homeworks.length){ $("editMsg").textContent="אותו נושא מופיע פעמיים בשיעורי הבית."; return; }
-  sendClass(editing?"PUT":"POST",{...who,lessons,homeworks,dailies:daysOf(editDays,editLevels())});
+  const edition=$("editEditionField").hidden?undefined:$("editEdition").value;
+  sendClass(editing?"PUT":"POST",{...who,lessons,homeworks,dailies:daysOf(editDays,editLevels()),...(edition?{edition}:{})});
 };
 $("editDelete").onclick=()=>{
   if(confirm(`למחוק את הכיתה ${editing.name}? התלמידים שלה לא יוכלו להיכנס עוד. ההקלטות וההתקדמות שלהם נשמרות.`)) sendClass("DELETE");
@@ -10846,7 +10858,8 @@ $("newForm").onsubmit=async e=>{   // "next" checks the step on show; on the las
   try{
     const res=await api("/api/classes",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(wiz.math?{name,emails,lessons:wizUnits(),subject:MATH_LABEL}
-        :{name,emails,lessons:wizLessons().map(l=>l.id),homework,due:homework?$("newDue").value:"",dailies:daysOf(wiz.days,[wizLevel().id])})});
+        :{name,emails,lessons:wizLessons().map(l=>l.id),homework,due:homework?$("newDue").value:"",dailies:daysOf(wiz.days,[wizLevel().id]),
+          ...((wizEdition()||wizLevel().edition)?{edition:wizEdition()||wizLevel().edition}:{})})});
     if(res.ok){ shownClass=name; store.set("ihki.mstudentClass",name); $("newDlg").close(); loadManage(); }
     else{
       const detail=(await res.json().catch(()=>({}))).detail||`הפתיחה נכשלה (${res.status})`;

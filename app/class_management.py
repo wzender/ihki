@@ -49,6 +49,59 @@ def available_collections(actor: dict, collections: list[dict[str, Any]]) -> lis
             for item in collections if developer or (subject and item.get("subject") == subject)]
 
 
+# The course's editions as the course being served has them (main.course_state sets them): each Arabic lesson's
+# edition, and the editions in order. A class studies one edition: it is kept on the class ("edition"), and a class
+# saved before it was kept takes its lessons' edition.
+LESSON_EDITIONS: dict[str, str] = {}
+EDITIONS: list[str] = []
+ARABIC = "ערבית"
+MIGRATE_EDITION = "alter table public.classes add column if not exists edition text; notify pgrst, 'reload schema';"
+
+
+def clean_edition(value: object) -> str:
+    return " ".join(str(value or "").split())
+
+
+def class_edition(row: dict[str, Any]) -> str:
+    """The edition a class studies: the one kept on it, else the one its lessons are of ("" for none, or several)."""
+    kept = clean_edition(row.get("edition"))
+    if kept:
+        return kept
+    found = list(dict.fromkeys(LESSON_EDITIONS[str(l)] for l in row.get("lessons") or [] if str(l) in LESSON_EDITIONS))
+    return found[0] if len(found) == 1 else ""
+
+
+def editions_from(collections: list[dict[str, Any]] | None) -> tuple[dict[str, str], list[str]]:
+    """(each lesson's edition, the editions in order) from the stages' collections, or the course being served's."""
+    if not collections:
+        return LESSON_EDITIONS, EDITIONS
+    lessons, editions = {}, []
+    for item in collections:
+        if item.get("edition"):
+            editions.append(item["edition"])
+            lessons.update({str(c): item["edition"] for c in item.get("content_ids") or []})
+    return lessons, list(dict.fromkeys(editions))
+
+
+def check_edition(edition: str, lessons: list[str] | None, subject: str = ARABIC,
+                  collections: list[dict[str, Any]] | None = None) -> str:
+    """`edition` as a class keeps it: "" for none; ClassManagementError for an edition the course does not have, for
+    a class that is not the Arabic course's, or when the class's lessons include another edition's."""
+    edition = clean_edition(edition)
+    if not edition:
+        return ""
+    if (subject or ARABIC) != ARABIC:
+        raise ClassManagementError("רק לכיתה של קורס הערבית יש מהדורה")
+    of, editions = editions_from(collections)
+    if editions and edition not in editions:
+        raise ClassManagementError(f"אין מהדורה בשם {edition}. המהדורות: {', '.join(editions)}")
+    other = [str(l) for l in lessons or [] if of.get(str(l), edition) != edition]
+    if other:
+        raise ClassManagementError(f"הכיתה לומדת במהדורה {edition}, ושיעורים {', '.join(other[:5])} הם של מהדורה אחרת "
+                                   f"({of[other[0]]}). בחרו רק את השלבים של {edition}")
+    return edition
+
+
 def edition_of(content_ids: list[str] | None, collections: list[dict[str, Any]]) -> str:
     """The one course edition a class's lessons belong to ("" when they name none, or the course has one edition).
     A class studies one edition, as the panel's new-class wizard asks: lessons of two are refused."""
@@ -247,7 +300,7 @@ def prepare(auth: SupabaseAuth, actor: dict, operation: str, *, class_id: int | 
             students: list[dict[str, str]] | None = None,
             initial_lessons: dict[str, str], collection_ids: list[str] | None = None,
             collections: list[dict[str, Any]] | None = None,
-            library_sections: list[str] | None = None) -> dict[str, Any]:
+            library_sections: list[str] | None = None, edition: str = "") -> dict[str, Any]:
     if operation not in OPERATIONS:
         raise ClassManagementError("פעולת הכיתה אינה מותרת")
     if not has_permission(actor, "management.access"):
@@ -263,7 +316,8 @@ def prepare(auth: SupabaseAuth, actor: dict, operation: str, *, class_id: int | 
             selected, content_ids = [], []
         else:
             selected, content_ids = _select_collections(actor, clean_subject, collection_ids, collections or [])
-        edition = edition_of(content_ids, collections or [])
+        derived = edition_of(content_ids, collections or [])
+        edition = check_edition(edition, content_ids, clean_subject, collections) or derived
         _unique(visible_classes(auth, actor, fresh=True), clean_name)
         emails, nicknames = [], {}
         for student in students or []:
@@ -312,6 +366,8 @@ def _save(auth: SupabaseAuth, row: dict) -> None:
     sections = {"library_sections": list(row["library_sections"])} if row.get("library_sections") is not None else {}
     if row.get("meetings"):
         sections["meetings"] = list(row["meetings"])
+    if clean_edition(row.get("edition")):
+        sections["edition"] = clean_edition(row["edition"])
     try:
         auth.save_class(*args, teachers=list(row.get("teachers") or []), **sections)
     except TypeError:
@@ -339,10 +395,13 @@ def apply(auth: SupabaseAuth, actor: dict, plan: dict, *, initial_lessons: dict[
                 raise ClassManagementError("אוספי התוכן השתנו מאז ההכנה. הכינו את הפעולה מחדש")
             _unique(visible_classes(auth, actor, fresh=True), name)
             args = (None, name, list(plan.get("emails") or []), dict(plan.get("nicknames") or {}), content_ids, [], None, subject)
-            if sections:
-                auth.save_class(*args, library_sections=sections)
-            else:
-                auth.save_class(*args)
+            edition = clean_edition(plan.get("edition"))   # checked when it was prepared
+            extra = {"edition": edition} if edition else {}
+            more = {**({"library_sections": sections} if sections else {}), **extra}
+            try:
+                auth.save_class(*args, **more)
+            except TypeError:   # a store that takes no edition (a test's): the lessons say it
+                auth.save_class(*args, **{k: v for k, v in more.items() if k != "edition"})
             created = next((row for row in visible_classes(auth, actor, fresh=True)
                             if " ".join(row.get("name", "").split()).casefold() == name.casefold()), None)
             return {"operation": operation, "class_id": created.get("id") if created else None,

@@ -252,6 +252,7 @@ class SupabaseAuth:
                  audio_store: HFAudioStore | None = None):
         self.url, self.key = url.rstrip("/"), key
         self.teachers = teachers  # lower-case emails of the accounts with the management panel
+        self.classes_edition_missing = False   # the table classes has no edition column yet (MIGRATE_EDITION)
         self.tutors = tutors  # lower-case emails of the accounts that flag a wrong score, besides the teachers
         self.developers = developers  # bootstrap accounts; only developers may use the lab
         self.secret = secret  # reads every student's rows and the classes; empty = the panel has no data
@@ -595,7 +596,8 @@ class SupabaseAuth:
     def save_class(self, id: int | None, name: str, emails: list[str], nicknames: dict[str, str],
                    lessons: list[str], homeworks: list[dict] = (), dailies: list[dict] | None = None,
                    subject: str = "", teachers: list[str] | None = None,
-                   library_sections: list[str] | None = None, meetings: list[dict] | None = None) -> None:
+                   library_sections: list[str] | None = None, meetings: list[dict] | None = None,
+                   edition: str | None = None) -> None:
         """Adds a class (id None) or replaces one's name, emails, nicknames, lessons and homeworks ([{"topic", "due"}]),
         the library sections it opens to its students (None leaves them as they are; see access.class_sections),
         its daily videos' days ([{"video", "date"}]; None leaves them as they are, so a table made before them
@@ -612,11 +614,26 @@ class SupabaseAuth:
             body["library_sections"] = list(library_sections)
         if meetings is not None:
             body["meetings"] = list(meetings)
+        if edition is not None:   # the course edition the class studies ("" for none)
+            body["edition"] = edition or None
         if id is None:
             body["subject"] = subject
-            self._admin("/rest/v1/classes", "POST", body)
-        elif not self._admin(f"/rest/v1/classes?id=eq.{int(id)}", "PATCH", body):
-            raise KeyError(id)
+
+        def write(body: dict):
+            if id is None:
+                return self._admin("/rest/v1/classes", "POST", body)
+            if not self._admin(f"/rest/v1/classes?id=eq.{int(id)}", "PATCH", body):
+                raise KeyError(id)
+        try:
+            write(body)
+        except AuthUnavailable as e:
+            if "edition" not in body or "edition" not in str(e):
+                raise
+            # a table made before a class kept its edition: the class is saved without it (its lessons say it), and
+            # the panel shows the SQL that adds the column
+            log.warning("the table `classes` has no edition column: %s", e)
+            self.classes_edition_missing = True
+            write({k: v for k, v in body.items() if k != "edition"})
         self._classes = None
 
     def delete_class(self, id: int) -> None:

@@ -14,7 +14,8 @@ from typing import Any
 from .access import class_sections, has_permission
 from .auth import AuthUnavailable, ClassConflict, SupabaseAuth
 from .class_management import (ClassManagementError, EMAIL, MAX_CLASS_NAME, MAX_NICKNAME,
-                               normalize_class_name, normalize_student, meetings_text, normalize_meetings)
+                               normalize_class_name, normalize_student, meetings_text, normalize_meetings,
+                               check_edition, class_edition, clean_edition)
 from . import library
 from .texts import text_phrases
 
@@ -181,6 +182,10 @@ def _normalized_row(row: dict[str, Any]) -> dict[str, Any]:
     result.update(emails=sorted(emails), nicknames=nicknames, teachers=teachers, lessons=lessons,
                   homeworks=normalized_homeworks, dailies=normalized_dailies,
                   subject=" ".join(str(result.get("subject") or "").split()))
+    if clean_edition(result.get("edition")):   # the edition kept on the class (checked by prepare_class)
+        result["edition"] = clean_edition(result["edition"])
+    else:
+        result.pop("edition", None)
     return result
 
 
@@ -191,6 +196,8 @@ def class_fingerprint(row: dict[str, Any]) -> str:
         value["library_sections"] = row["library_sections"]
     if row.get("meetings"):   # nor do classes without meetings
         value["meetings"] = row["meetings"]
+    if clean_edition(row.get("edition")):   # nor a class without a kept edition
+        value["edition"] = clean_edition(row["edition"])
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":")).encode()).hexdigest()
 
@@ -201,7 +208,11 @@ def catalog_fingerprint(rows: list[dict[str, Any]]) -> str:
 
 
 def _public_class(row: dict[str, Any]) -> dict[str, Any]:
+    edition = class_edition(row)
     return {"id": row.get("id"), "name": row["name"], "subject": row.get("subject") or "",
+            # the course edition the class studies: kept on it, or (edition_source "lessons") read from its lessons
+            **({"edition": edition, "edition_source": "class" if clean_edition(row.get("edition")) else "lessons"}
+               if edition else {}),
             "students": [{"email": email, **({"nickname": row["nicknames"][email]}
                           if row.get("nicknames", {}).get(email) else {})} for email in row.get("emails") or []],
             "teachers": list(row.get("teachers") or []), "content_ids": list(row.get("lessons") or []),
@@ -229,7 +240,7 @@ def _ensure_unique_name(auth: SupabaseAuth, actor: dict[str, Any], name: str, cl
 
 
 def _diff(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[dict[str, Any]]:
-    keys = ("name", "subject", "emails", "nicknames", "teachers", "lessons", "homeworks", "dailies", "library_sections", "meetings")
+    keys = ("name", "subject", "edition", "emails", "nicknames", "teachers", "lessons", "homeworks", "dailies", "library_sections", "meetings")
     return [{"field": key, "before": deepcopy((before or {}).get(key)), "after": deepcopy((after or {}).get(key))}
             for key in keys if (before or {}).get(key) != (after or {}).get(key)]
 
@@ -241,7 +252,8 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
                   dailies: list[dict[str, Any]] | None = None, email: str = "", nickname: str = "",
                   library_sections: list[str] | None = None, meetings: list[dict[str, Any]] | None = None,
                   topic_lessons: dict[str, str] | None = None,
-                  daily_video_ids: set[int] | None = None) -> dict[str, Any]:
+                  daily_video_ids: set[int] | None = None, edition: str | None = None,
+                  collections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     if operation not in CLASS_OPERATIONS:
         raise TeacherOperationError("פעולת הכיתה אינה מורשית", code="class_operation_not_allowed", category="authorization")
     if operation in ADMIN_ONLY_CLASS_OPERATIONS:
@@ -266,6 +278,8 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
             raise TeacherOperationError("יש לבחור מקצוע לכיתה", code="class_subject_missing")
         after = {"name": name, "subject": chosen_subject, "emails": [], "nicknames": {}, "teachers": [],
                  "lessons": list(content_ids or []), "homeworks": list(homeworks or []), "dailies": list(dailies or [])}
+        if edition:
+            after["edition"] = edition
         if library_sections is not None:
             after["library_sections"] = list(library_sections)
         if meetings is not None:
@@ -294,6 +308,7 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
         if dailies is not None: after["dailies"] = list(dailies)
         if library_sections is not None: after["library_sections"] = list(library_sections)
         if meetings is not None: after["meetings"] = list(meetings)
+        if edition is not None: after["edition"] = edition   # "" takes it off: the lessons say it again
     elif operation in {"add_student", "remove_student", "update_student_nickname"}:
         student_email, student_nickname = normalize_student(email, nickname)
         emails = list(after.get("emails") or [])
@@ -311,7 +326,9 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
             if student_nickname: nicks[student_email] = student_nickname
             else: nicks.pop(student_email, None)
         after.update(emails=emails, nicknames=nicks)
-    elif operation == "set_class_content": after["lessons"] = list(content_ids or [])
+    elif operation == "set_class_content":
+        after["lessons"] = list(content_ids or [])
+        if edition is not None: after["edition"] = edition
     elif operation == "assign_homework": after["homeworks"] = list(homeworks or [])
     elif operation == "remove_homework": after["homeworks"] = []
     elif operation == "schedule_daily_video": after["dailies"] = list(dailies or [])
@@ -336,6 +353,11 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
         elif teacher_email in assigned: assigned.remove(teacher_email)
         after["teachers"] = assigned
     after = _normalized_row(after)
+    if after.get("edition"):   # the class studies one edition: its lessons are all of it
+        try:
+            check_edition(after["edition"], after["lessons"], after["subject"] or "ערבית", collections)
+        except ClassManagementError as exc:
+            raise TeacherOperationError(str(exc), code="class_edition_invalid") from exc
     if topic_lessons is not None and any(topic_lessons.get(item["topic"]) not in after["lessons"]
                                          for item in after["homeworks"]):
         raise TeacherOperationError("שיעורי הבית הם נושא מאחד משיעורי הכיתה", code="homework_topic_not_in_lessons")
@@ -366,14 +388,22 @@ def apply_class(auth: SupabaseAuth, actor: dict[str, Any], plan: dict[str, Any])
         raise TeacherOperationError("הכיתה השתנתה; הכינו את הפעולה מחדש", code="class_changed_since_prepare", category="conflict")
     after = _normalized_row(plan["after"])
     _ensure_unique_name(auth, actor, after["name"], before.get("id") if before else None)
+    args = (before.get("id") if before else None, after["name"], after["emails"], after["nicknames"],
+            after["lessons"], after["homeworks"], after["dailies"], after["subject"])
+    more = {"teachers": after["teachers"],
+            **({"library_sections": after["library_sections"]}
+               if after.get("library_sections") is not None else {}),
+            **({"meetings": after["meetings"]}   # a class that never had meetings: a table made before them takes it
+               if after.get("meetings") or (before or {}).get("meetings") else {})}
+    # likewise its edition: sent when it has one, or had one (taken off)
+    edition = ({"edition": after.get("edition") or ""}
+               if after.get("edition") or clean_edition((before or {}).get("edition")) else {})
     try:
-        auth.save_class(before.get("id") if before else None, after["name"], after["emails"], after["nicknames"],
-                        after["lessons"], after["homeworks"], after["dailies"], after["subject"],
-                        teachers=after["teachers"],
-                        **({"library_sections": after["library_sections"]}
-                           if after.get("library_sections") is not None else {}),
-                        **({"meetings": after["meetings"]}   # a class that never had meetings: a table made before them takes it
-                           if after.get("meetings") or (before or {}).get("meetings") else {}))
+        try:
+            auth.save_class(*args, **more, **edition)
+        except TypeError:
+            if not edition: raise
+            auth.save_class(*args, **more)   # a store that keeps no edition (a test's): the lessons say it
     except (AuthUnavailable, ClassConflict, KeyError) as exc:
         hint = (" לטבלה classes חסרה עמודה, ורק מפתח/ת יכול להוסיף אותה. יש להריץ ב-SQL Editor של Supabase: " + MIGRATE_SECTIONS
                 if "PGRST204" in str(exc) else "")   # a table made before the column: no retry will help

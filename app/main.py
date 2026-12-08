@@ -91,6 +91,8 @@ from . import library as video_library
 from . import teacher_operations
 from .access import (CREATE_FEATURE_ACCESS, ENTITLEMENTS, FEATURES, MIGRATE_ACCESS_OVERRIDES, TIER_NAMES, effective_features, feature_table, TIERS, AccessChangeError, account_rows, change_tier, clean_overrides, what_opens,
                      class_sections, has_permission, library_only, resolve_access)
+from . import class_management
+from .class_management import class_edition
 from .class_management import (ClassManagementError, normalize_class_name, normalize_meetings, parse_roster,
                                visible_classes)
 from .error_telemetry import record_failure
@@ -714,6 +716,11 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             for unit in algebra9()["units"]
         ]
         state.class_topics = {category["id"]: category["lesson"] for category in CATEGORIES}
+        level_edition = {level["id"]: level.get("edition") or "" for level in LEVELS}
+        class_management.LESSON_EDITIONS.clear()
+        class_management.LESSON_EDITIONS.update({lesson["id"]: level_edition[lesson["level"]]
+                                                 for lesson in LESSONS if level_edition.get(lesson["level"])})
+        class_management.EDITIONS[:] = list(dict.fromkeys(e for e in level_edition.values() if e))
         state.lesson_display = {lesson["id"]: lesson.get("display") or lesson["name"] for lesson in LESSONS}
         state.teacher_lessons = list(READY_LESSONS)
         state.teacher_levels = list(LEVEL_IDS)
@@ -1439,10 +1446,13 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         setup = [{"what": "הטבלה writings לא קיימת ב-Supabase, ולכן שיעורי הבית בכתיבה לא נשמרים: מה שהתלמידים כתבו נשאר במכשיר שלהם "
                           "והפאנל מראה שלא כתבו. אחרי יצירת הטבלה, המשפטים נשלחים בכניסה הבאה של כל תלמיד.",
                   "sql": CREATE_WRITINGS}] if wrote is None else []
+        if getattr(a, "classes_edition_missing", False):
+            setup.append({"what": "לטבלה classes אין עמודת מהדורה, ולכן המהדורה שנבחרה לכיתה לא נשמרת (הכיתה נשמרת, "
+                                  "והמהדורה נקראת מהשלבים שלה).", "sql": class_management.MIGRATE_EDITION})
         if ranked is None:
             setup.append({"what": "הטבלה tutors לא קיימת ב-Supabase, ולכן אי אפשר לתת לתלמיד דרגת מדווח/ת (דגל 🚩 מתחת לציון).",
                           "sql": CREATE_TUTORS})
-        return {"classes": [{**c, "lessons": class_lessons(c), **homework_of(c, lesson_of),
+        return {"classes": [{**c, "edition": class_edition(c), "lessons": class_lessons(c), **homework_of(c, lesson_of),
                              "library_sections": class_sections(c)} for c in classes],
                 "library_tree": video_library.public_sections(), "students": students,
                 "setup": setup}
@@ -2892,12 +2902,18 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 raise HTTPException(409, "לא הוגדר מקצוע למנהל/ת. מפתח/ת צריך להגדיר אותו בניטור.")
             students = [{"email": email, **({"nickname": nicks[email]} if nicks.get(email) else {})}
                         for email in emails]
+            # the course edition it studies ("edition"; "" takes it off); a new Arabic class keeps its lessons' one
+            edition = body.get("edition")
+            if edition is not None and not isinstance(edition, str):
+                raise HTTPException(400, "המהדורה אינה תקינה")
+            if edition is None and id is None and not math:
+                edition = class_edition({"lessons": lessons}) or None
             plan = teacher_operations.prepare_class(
                 a, actor or {}, "create_class" if id is None else "update_class", class_id=id,
                 name=name, subject=subject, students=students, teachers=teachers,
                 content_ids=lessons, homeworks=homeworks,
                 dailies=(dailies if dailies is not None else ([] if id is None else None)),
-                library_sections=sections, meetings=meetings)
+                library_sections=sections, meetings=meetings, edition=edition)
             teacher_operations.apply_class(a, actor or {}, plan)
         except ClassConflict:
             raise HTTPException(409, f"כבר יש כיתה בשם {name}")

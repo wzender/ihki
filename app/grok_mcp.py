@@ -795,12 +795,15 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                               "(main digital-library sections, ids or names from list_library_sections). A class "
                               "of library sections only (e.g. ערבית בלי פחד for those who bought that course) gives "
                               "library_sections and no content_collection_ids: its students get those sections "
-                              "and no level or lesson."), structured_output=True)
+                              "and no level or lesson. create_class takes edition, the course edition the class "
+                              "studies (e.g. \"פברואר 2026\"): its stages must be that edition's; without it the "
+                              "class keeps its stages' edition."), structured_output=True)
     async def prepare_class_change(
         operation: Literal["create_class", "rename_class", "add_student", "remove_student"],
         class_id: int | None = None, name: str = "", subject: str = "", email: str = "",
         nickname: str = "", students: list[dict[str, str]] | None = None,
         content_collection_ids: list[str] | None = None, library_sections: list[str] | None = None,
+        edition: str = "",
     ) -> dict[str, Any]:
         current, store = actor(), auth()
         if current is None or store is None:
@@ -813,7 +816,8 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                                             subject=subject, email=email, nickname=nickname, students=students,
                                             initial_lessons=initial_lessons(),
                                             collection_ids=content_collection_ids,
-                                            collections=content_collections(), library_sections=library_sections)
+                                            collections=content_collections(), library_sections=library_sections,
+                                            edition=edition)
             approval_id, _ = class_approvals.prepare(str(current["id"]), plan)
             shown = {key: value for key, value in plan.items()
                      if key not in {"state", "emails", "nicknames", "content_ids"}}
@@ -1042,6 +1046,11 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                               "prepare_user_delete; OAuth, subject-scope, credential, and secret administration are not supported. Each dailies item is "
                               "{\"video\": <daily video id>, \"date\": \"YYYY-MM-DD\"}; schedule_daily_video "
                               "replaces the class's whole daily schedule, so include the items to keep. "
+                              "create_class, update_class and set_class_content take edition: the course edition "
+                              "the class studies (e.g. \"פברואר 2026\", as list_teacher_options' collections name "
+                              "it); its content_ids must all be that edition's lessons. A new Arabic class keeps "
+                              "the edition of the stages it is given; update_class with edition \"\" takes the "
+                              "kept one off. get_teacher_workspace shows each class's edition. "
                               "set_class_library_sections (and update_class) take library_sections: the digital-"
                               "library sections the class's students see (ids or names from list_library_sections; "
                               "a section covers its sub-sections; [] shows none) and replace the class's whole list. "
@@ -1085,7 +1094,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
         item_id: int | None = None, title: str = "", url: str = "", level: str = "", lesson: str = "",
         lines: list[list[Any]] | None = None, voices: list[str] | None = None, pos: int = 0, ord: int = 0,
         ordered_items: list[dict[str, Any]] | None = None, library_sections: list[str] | None = None,
-        meetings: list[dict[str, Any]] | None = None,
+        meetings: list[dict[str, Any]] | None = None, edition: str | None = None,
     ) -> dict[str, Any]:
         current, store = actor(), auth()
         if current is None or store is None:
@@ -1105,16 +1114,20 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                             raise teacher_operations.TeacherOperationError(
                                 f"ספריית הסרטונים היומיים אינה זמינה: {exc}") from exc
                     try:   # a class studies one edition of the course
-                        edition = class_management.edition_of(content_ids, content_collections())
+                        derived = class_management.edition_of(content_ids, content_collections())
                     except class_management.ClassManagementError as exc:
                         raise teacher_operations.TeacherOperationError(str(exc), code="class_mixes_editions") from exc
+                    # a new class keeps the edition of the stages it is given, unless one is named
+                    kept = edition if edition is not None else (derived or None) if operation == "create_class" else None
                     plan = teacher_operations.prepare_class(
                         store, current, operation, class_id=class_id, name=name, subject=subject,
                         students=students, teachers=teachers, content_ids=content_ids, homeworks=homeworks,
                         dailies=dailies, email=email, nickname=nickname, library_sections=library_sections,
-                        meetings=meetings, topic_lessons=topic_map or None, daily_video_ids=daily_ids)
-                    if edition and isinstance(plan.get("preview"), dict):
-                        plan["preview"]["edition"] = edition
+                        meetings=meetings, topic_lessons=topic_map or None, daily_video_ids=daily_ids,
+                        edition=kept, collections=content_collections())
+                    shown = plan.get("preview", {}).get("result", {}).get("edition") or derived
+                    if shown and isinstance(plan.get("preview"), dict):
+                        plan["preview"]["edition"] = shown
                     return plan
                 return teacher_operations.prepare_content(
                     store, current, operation, item_id=item_id, title=title, url=url, level=level,
