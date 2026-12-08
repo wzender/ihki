@@ -4172,7 +4172,9 @@ async function tcSay(n,btn){   // the tutor's nth message in his own voice: said
   // the morning teacher's correction is its own sound: a chime, "no", the right sentence slowly, a pause, then the message
   const fixed=!!(t.fixed&&t.fixed.has(n));
   const part=async p=>{ const res=await api(`/api/tutor/say/${encodeURIComponent(t.id)}/${n}${p?`?part=${p}`:""}`,{cache:"no-store"});
-    if(!res.ok) throw new Error((await res.json().catch(()=>({}))).detail||res.status); return URL.createObjectURL(await res.blob()); };
+    if(!res.ok) throw new Error((await res.json().catch(()=>({}))).detail||res.status);
+    const u=res.headers&&res.headers.get("X-Tutor-Usage"); if(u){ try{ tcCostUpdate(t,JSON.parse(u)); }catch(e){} }
+    return URL.createObjectURL(await res.blob()); };
   try{
     let urls;
     btn&&btn.classList.add("loading"); t.loadingSay=n;
@@ -4430,10 +4432,17 @@ function tcEnd(summary,usage){   // the conversation's last turn: its summary, a
   const tell=mark("btn","💬 משוב על השיחה","button"); tell.onclick=()=>{ tell.remove(); end.after(tcFeedback()); tcScroll(); };
   end.append(again,tell); tc.log.append(end); tcScroll();
 }
-function tcCostLine(u){   // "עלות משוערת: 0.84¢ · claude-haiku-5-5 · 160,000 טוקנים"
-  const c=u.cost, tokens=(u.input_tokens||0)+(u.output_tokens||0);
-  const money=c==null?"אין מחיר במחירון":c<0.01?`${(c*100).toFixed(2)}¢`:`$${c.toFixed(c<1?3:2)}`;
-  return `עלות משוערת: ${money} · ${u.model} · ${tokens.toLocaleString("he-IL")} טוקנים`;
+function tcMoney(c){ return c==null?"אין מחיר במחירון":c<0.01?`${(c*100).toFixed(2)}¢`:`$${c.toFixed(c<1?3:2)}`; }
+// "עלות משוערת: $0.064 · claude-haiku-5-5: $0.017 (153,000 טוקנים) · ElevenLabs: $0.047 (420 תווי קול, 35 שניות זיהוי)"
+function tcCostLine(u){
+  const tokens=(u.input_tokens||0)+(u.output_tokens||0), he=n=>Math.round(n||0).toLocaleString("he-IL");
+  const model=u.model_cost===undefined?u.cost:u.model_cost;   // a turn from before ElevenLabs was counted: the model's alone
+  let line=`עלות משוערת: ${tcMoney(u.cost)} · ${u.model}: ${tcMoney(model)} (${he(tokens)} טוקנים)`;
+  if(u.eleven_cost!==undefined) line+=` · ElevenLabs: ${tcMoney(u.eleven_cost)} (${he(u.tts_chars)} תווי קול, ${he(u.stt_seconds)} שניות זיהוי)`;
+  return line;
+}
+function tcCostUpdate(t,u){   // the summary's cost line, again when the goodbye has been said (its voice is counted too)
+  const el=tc===t&&tc.log&&tc.log.querySelector(".tc-cost"); if(el) el.textContent=tcCostLine(u);
 }
 /* A live voice call (a trial, POST /api/tutor/live): an ElevenLabs agent hears the student and speaks; our tutor writes
    each answer, and its turn (the Hebrew letters, the translation, a correction, the summary) is fetched and shown here as

@@ -478,9 +478,24 @@ def usage_of(chat) -> dict:
     """What a conversation took: its model, tokens and the estimated dollars (an upper bound, as tutor_usage's; None
     for a model without a listed price). For an account with tutor.cost only (the managers', or given): the endpoints
     drop it for any other (`for_viewer`)."""
-    from .tutor_usage import cost
+    from .tutor_usage import cost, eleven_stt_cost
+    claude = cost(chat.model, chat.input_tokens, chat.output_tokens)
+    eleven = round(chat.tts_cost + eleven_stt_cost(chat.stt_seconds), 6)
     return {"model": chat.model, "input_tokens": chat.input_tokens, "output_tokens": chat.output_tokens,
-            "cost": cost(chat.model, chat.input_tokens, chat.output_tokens)}
+            "model_cost": claude, "tts_chars": chat.tts_chars, "stt_seconds": round(chat.stt_seconds, 1),
+            "eleven_cost": eleven, "cost": None if claude is None else claude + eleven}
+
+
+def heard_for(chat, seconds: float) -> None:
+    """Counts a recognition of the student's speech (`seconds` of audio) in what the conversation cost."""
+    chat.stt_seconds += max(0.0, seconds)
+
+
+def said_for(chat, text: str, model: str) -> None:
+    """Counts a play of the tutor's voice (`text` in ElevenLabs' `model`) in what the conversation cost."""
+    from .tutor_usage import eleven_tts_cost
+    chat.tts_chars += len(text)
+    chat.tts_cost += eleven_tts_cost(model, len(text))
 
 
 def for_viewer(turn: dict, manager: bool) -> dict:
@@ -539,6 +554,9 @@ class Chat:
     seen: float = field(default_factory=time.monotonic)
     input_tokens: int = 0
     output_tokens: int = 0
+    tts_chars: int = 0   # ElevenLabs: the characters the tutor's voice said (each play is billed anew)
+    tts_cost: float = 0.0   # their dollars, by each play's model
+    stt_seconds: float = 0.0   # ElevenLabs: the seconds of the student's speech it recognized
     model: str = DEFAULT_MODEL
     live: list[dict] = field(default_factory=list)   # the turns of a live call (tutor_agent), for the page to show
     sc: dict | None = None   # the scenario when it is not one of SCENARIOS (the morning talk, made for the student)

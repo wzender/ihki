@@ -366,6 +366,13 @@ def test_the_tutors_messages_are_said_by_elevenlabs_in_the_parts_voice_each_time
         again = c.get(f"/api/tutor/say/{man['id']}/0", headers=bearer("teacher"))
         assert len(voices) == 2 and "no-store" in again.headers["cache-control"]   # no cache: said anew each time
         assert c.get(f"/api/tutor/say/{man['id']}/1", headers=bearer("teacher")).status_code == 404   # no such message yet
+        kept = c.app.state.tutor._chats[man["id"]]
+        assert kept.tts_chars == 2 * len("كيف حالك؟") and kept.tts_cost > 0   # each play is billed: both are counted
+        assert "x-tutor-usage" not in again.headers   # the summary's line is brought up to date only once it has ended
+        kept.done = True   # the goodbye, said after the summary: a manager's line counts its voice too
+        import json
+        late = json.loads(c.get(f"/api/tutor/say/{man['id']}/0", headers=bearer("teacher")).headers["x-tutor-usage"])
+        assert late["tts_chars"] == 3 * len("كيف حالك؟") and late["eleven_cost"] > 0
         woman = start(c, scenario="l3").json()   # רובה
         assert c.get(f"/api/tutor/say/{woman['id']}/0", headers=bearer("teacher")).content == b"RIFF-palwoman1"
 
@@ -410,6 +417,7 @@ def hearing(monkeypatch):
 
     def transcribe(key, audio, mime, keyterms=None):
         got.append({"key": key, "audio": audio, "mime": mime, "terms": keyterms})
+        main_module.last_stt["seconds"] = 1.5   # where its last word ended
         return "مرحبا كيفك"
     monkeypatch.setattr(main_module, "eleven_transcribe", transcribe)
     return got
@@ -423,6 +431,7 @@ def test_with_the_switch_on_elevenlabs_hears_the_student_with_the_lessons_words(
                    headers=bearer("teacher"))
         assert r.status_code == 200 and r.json()["text"] == "مرحبا كيفك" and r.json()["tr"] == "מַרְחַבַּא כִּיפַכּ"
         (call,) = hearing
+        assert c.app.state.tutor._chats[chat["id"]].stt_seconds == 1.5   # in what the conversation cost
         assert call["key"] == "el-key" and call["mime"] == "audio/webm" and call["audio"].startswith(b"OggS")
         from app.tutor import vocabulary
         learnt, _ = vocabulary("2")
@@ -661,8 +670,9 @@ def test_the_last_turn_tells_a_manager_what_the_conversation_cost_and_a_student_
                  for k in range(MAX_TURNS)]
     assert all("usage" not in t for t in turns[:-1])   # only the end says it
     calls = MAX_TURNS + 1   # the opening and each sentence, 100 tokens in and 20 out each
+    model = cost(DEFAULT_MODEL, 100 * calls, 20 * calls)
     assert turns[-1]["usage"] == {"model": DEFAULT_MODEL, "input_tokens": 100 * calls, "output_tokens": 20 * calls,
-                                  "cost": cost(DEFAULT_MODEL, 100 * calls, 20 * calls)}
+                                  "model_cost": model, "tts_chars": 0, "stt_seconds": 0, "eleven_cost": 0, "cost": model}
     assert "usage" not in for_viewer(turns[-1], manager=False) and for_viewer(turns[-1], manager=True) == turns[-1]
 
 
@@ -700,3 +710,29 @@ def test_the_reply_correction_and_summary_have_no_arabic_script(monkeypatch):
     arabic = re.compile(r"[ء-ي،؟]")
     assert not arabic.search(opened["message"]["tr"]) and opened["message"]["tr"].startswith("לַא, צַאחְבּ-י ")
     assert turn["fix"] and not arabic.search(turn["fix"]["tr"] + turn["fix"]["note"])
+
+
+def test_what_elevenlabs_said_and_heard_is_in_the_conversations_cost(monkeypatch):
+    from app.tutor import Chat, heard_for, said_for, usage_of
+    from app.tutor_usage import cost, eleven_stt_cost, eleven_tts_cost
+
+    monkeypatch.delenv("ELEVEN_TTS_PER_1K_USD", raising=False)
+    monkeypatch.delenv("ELEVEN_STT_PER_HOUR_USD", raising=False)
+    chat = Chat("c", "l1", "f", None, "", "")
+    chat.input_tokens, chat.output_tokens = 10_000, 1_000
+    said_for(chat, "ا" * 1000, "eleven_v3")          # $0.10 per 1,000 characters
+    said_for(chat, "ا" * 1000, "eleven_v4_turbo")    # $0.05
+    heard_for(chat, 90)                              # $0.40 an hour
+    u = usage_of(chat)
+    assert u["tts_chars"] == 2000 and u["stt_seconds"] == 90
+    assert u["eleven_cost"] == pytest.approx(0.10 + 0.05 + 0.01)
+    assert u["cost"] == pytest.approx(cost(chat.model, 10_000, 1_000) + 0.16)
+    monkeypatch.setenv("ELEVEN_TTS_PER_1K_USD", "0.08")
+    monkeypatch.setenv("ELEVEN_STT_PER_HOUR_USD", "0.22")
+    assert eleven_tts_cost("eleven_v3", 1000) == pytest.approx(0.08) and eleven_stt_cost(3600) == pytest.approx(0.22)
+
+
+def test_a_recordings_billed_length_is_where_its_last_word_ended():
+    from app.tts import audio_seconds
+    assert audio_seconds({"words": [{"text": "مرحبا", "end": 0.8}, {"text": " ", "end": 1.0}, {"text": "كيفك", "end": 2.35}]}, 99) == 2.35
+    assert audio_seconds({"text": ""}, 12_000) == 3.0   # no timings: the size at a browser recording's rate

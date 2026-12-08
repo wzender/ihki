@@ -195,6 +195,16 @@ STT_KEYTERMS = 100   # the lesson's words it is told to expect, the latest lesso
 # above 100 ElevenLabs bills each request as at least 20 seconds
 
 
+STT_BYTES_PER_SECOND = 4000   # a browser's recording (Opus at about 32 kbit/s), when ElevenLabs gives no timings
+
+
+def audio_seconds(answer: dict, size: int) -> float:
+    """How long a recognized recording was, as billed: where its last word ended (ElevenLabs' timings), else its
+    size at a browser recording's rate."""
+    ends = [w.get("end") for w in answer.get("words") or [] if isinstance(w, dict) and isinstance(w.get("end"), (int, float))]
+    return round(max(ends), 2) if ends else round(size / STT_BYTES_PER_SECOND, 2)
+
+
 def eleven_transcribe(key: str, audio: bytes, mime: str, keyterms: list[str] | None = None,
                       model: str | None = None) -> str:
     """ElevenLabs' speech to text of a short Arabic recording: its text ("" when nothing was said). The words it
@@ -215,13 +225,16 @@ def eleven_transcribe(key: str, audio: bytes, mime: str, keyterms: list[str] | N
             "xi-api-key": key, "Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "ihki/1.0"})
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
-                return str(json.load(res).get("text") or "").strip()
+                answer = json.load(res)
+            answer = answer if isinstance(answer, dict) else {}
         except urllib.error.HTTPError as e:
             log.warning("elevenlabs speech-to-text -> %s", e.code)
             raise TTSUnavailable(f"elevenlabs speech-to-text error {e.code}", e.code) from None
         except (OSError, ValueError) as e:
             log.warning("elevenlabs speech-to-text unreachable: %s", e)
             raise TTSUnavailable("elevenlabs speech-to-text unreachable", transient=True) from None
+        last_stt["seconds"] = audio_seconds(answer, len(audio))
+        return str(answer.get("text") or "").strip()
 
     terms = [t for t in dict.fromkeys(t.strip() for t in keyterms or []) if t and len(t) <= 50][:STT_KEYTERMS]
     tries = [(model, "ar")] if model else (_stt_works[:1] or list(STT_TRIES))

@@ -75,6 +75,7 @@ from .tts import (BASELINE_VOICES, ELEVEN_MODEL, FALLBACK_OFF, ELEVEN_PREFIX, ST
                   playback_voices, voice_name)
 from .tutor import letters as tutor_letters
 from .tutor import for_viewer as tutor_for_viewer
+from .tutor import heard_for as tutor_heard_for, said_for as tutor_said_for, usage_of as tutor_usage_of
 from .tutor import (BY_ID, DAILY_LIMIT, MAX_TEXT, MAX_TURNS, SCENARIOS, Tutor, TutorLimit,
                     TutorUnavailable, CREATE_TUTOR_CHATS, default_model as default_tutor_model, load_tutor,
                     vocabulary as tutor_vocabulary, scenario_of, spoken as tutor_spoken)
@@ -4729,6 +4730,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         except TTSUnavailable as e:
             record_failure(app.state.auth, "text_to_speech")
             raise HTTPException(503, str(e))
+        tutor_heard_for(chat, float(last_stt.get("seconds") or 0))
         return {"text": text, "tr": tutor_letters(text), "model": last_stt.get("model", ""),
                 "language": last_stt.get("language", ""), "hints": last_stt.get("hints", 0)}
 
@@ -4846,8 +4848,11 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         except TTSUnavailable as e:
             record_failure(app.state.auth, "text_to_speech")
             raise HTTPException(503, eleven_trouble(e, model))
-        return Response(spoken, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store",
-                                                                "X-TTS-Provider": "elevenlabs.io"})
+        tutor_said_for(chat, text, model)
+        headers = {"Cache-Control": "private, no-store", "X-TTS-Provider": "elevenlabs.io"}
+        if chat.done and sees_cost(user):   # the goodbye is said after the summary: its cost line is brought up to date
+            headers["X-Tutor-Usage"] = json.dumps(tutor_usage_of(chat))
+        return Response(spoken, media_type="audio/mpeg", headers=headers)
 
     @app.get("/api/admin/keys")
     def api_keys(response: Response, _a: SupabaseAuth = Depends(keys_only)):

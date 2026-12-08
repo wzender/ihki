@@ -25,6 +25,31 @@ PRICES = {
     "claude-fable-5": (10.00, 50.00),
 }
 MAX_DAYS = 90
+# ElevenLabs, by the API's list prices (upper bounds; the env can set others): the tutor's voice in dollars per 1,000
+# characters said, by model prefix; the student's speech recognized (Scribe, with the lesson's words as keyterms) in
+# dollars per hour of audio
+ELEVEN_TTS_PER_1K = {"eleven_v3": 0.10, "eleven_multilingual": 0.10, "eleven_v4_turbo": 0.05, "eleven_v4": 0.10,
+                     "eleven_flash": 0.05, "eleven_turbo": 0.05}
+ELEVEN_STT_PER_HOUR = 0.40
+
+
+def _env_price(name: str, default: float) -> float:
+    import os
+    try:
+        return max(0.0, float(os.environ.get(name, "") or default))
+    except ValueError:
+        return default
+
+
+def eleven_tts_cost(model: str, chars: int) -> float:
+    """What saying `chars` characters in `model` costs (ELEVEN_TTS_PER_1K_USD overrides every model's price)."""
+    best = max((k for k in ELEVEN_TTS_PER_1K if str(model or "").startswith(k)), key=len, default="eleven_v3")
+    return max(0, chars) * _env_price("ELEVEN_TTS_PER_1K_USD", ELEVEN_TTS_PER_1K[best]) / 1000
+
+
+def eleven_stt_cost(seconds: float) -> float:
+    """What recognizing `seconds` of the student's speech costs (ELEVEN_STT_PER_HOUR_USD overrides)."""
+    return max(0.0, seconds) * _env_price("ELEVEN_STT_PER_HOUR_USD", ELEVEN_STT_PER_HOUR) / 3600
 
 
 def price_of(model: str) -> tuple[float, float] | None:
