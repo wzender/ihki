@@ -135,6 +135,7 @@ CACHE_MAX = 2000
 PAGE = 1000  # rows per request: Supabase's default ceiling
 MAX_ATTEMPTS = 20_000  # of one student, read for their progress
 MAX_CLASS_ATTEMPTS = 200_000  # of all students, read for the teacher's panel
+ATTEMPT_PAGES = 8   # pages of them read at once
 MAX_MONITOR_ATTEMPTS = 5_000  # newest compact attempts sampled for pronunciation patterns; never audio
 MAX_DIFFICULTY_ATTEMPTS = 50_000  # bounded scoped metadata; refuse rather than rank a partial sample
 OPERATIONAL_ERROR_CATEGORIES = frozenset({
@@ -1524,17 +1525,33 @@ class SupabaseAuth:
     def all_attempts(self, limit: int = MAX_CLASS_ATTEMPTS) -> list[dict]:
         """Every student's attempts, as `attempts` gives one student's, each with its user_id. "Different sentence"
         rows remain marked as unrelated for diagnostics, but count toward progress like every non-empty recording."""
+        from concurrent.futures import ThreadPoolExecutor
+
         limit = max(1, min(int(limit), MAX_CLASS_ATTEMPTS))
-        rows: list[dict] = []
-        while len(rows) < limit:
-            page = min(PAGE, limit - len(rows))
-            query = urllib.parse.urlencode({"select": "user_id,cat,phrase,score,unrelated,created_at",
-                                            "order": "id.desc", "limit": page, "offset": len(rows)})
-            batch = self._admin(f"/rest/v1/attempts?{query}")
-            rows += batch
-            if len(batch) < page:
-                break
-        return rows
+
+        def page(offset: int) -> list[dict]:
+            query = urllib.parse.urlencode({"select": "id,user_id,cat,phrase,score,unrelated,created_at",
+                                            "order": "id.desc", "limit": min(PAGE, limit - offset), "offset": offset})
+            return self._admin(f"/rest/v1/attempts?{query}") or []
+
+        # ATTEMPT_PAGES pages at a time (one after another, a large history took many seconds). A recording saved
+        # meanwhile moves the later pages down a row: a row may come twice, so they are told apart by id; none is lost
+        rows, seen, offset = [], set(), 0
+        with ThreadPoolExecutor(ATTEMPT_PAGES) as pool:
+            while offset < limit:
+                offsets = list(range(offset, limit, PAGE))[:ATTEMPT_PAGES if offset else 1]   # the first alone: most are short
+                done = False
+                for batch, start in zip(pool.map(page, offsets), offsets):
+                    for r in batch:
+                        if r.get("id") not in seen or r.get("id") is None:
+                            seen.add(r.get("id"))
+                            rows.append(r)
+                    if len(batch) < min(PAGE, limit - start):
+                        done = True
+                if done:
+                    break
+                offset = offsets[-1] + PAGE
+        return rows[:limit]
 
     def scoped_attempts(self, user_ids: set[str], since: datetime, until: datetime,
                         limit: int = MAX_DIFFICULTY_ATTEMPTS, *,

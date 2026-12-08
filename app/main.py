@@ -1396,11 +1396,15 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         and their classes ({name: nickname}). The summary is the student's whole history, so what they practised in one class
         still counts in another class with the same lessons (moving class keeps progress). The students are the classes' accounts, or every account that signed in
         when there is no class yet; one that never signed in has joined = false."""
-        try:
-            classes, users, rows, wrote = managed_classes(a, actor, fresh=True), a.users(), a.all_attempts(), a.all_writings()
-            ranked = a.ranked(fresh=True)
-        except AuthUnavailable as e:
-            raise HTTPException(503, str(e))
+        # read at once, each from Supabase (one after another they added up to many seconds)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(5) as pool:
+            reads = [pool.submit(managed_classes, a, actor, True), pool.submit(a.users), pool.submit(a.all_attempts),
+                     pool.submit(a.all_writings), pool.submit(a.ranked, True)]
+            try:
+                classes, users, rows, wrote, ranked = (r.result() for r in reads)
+            except AuthUnavailable as e:
+                raise HTTPException(503, str(e))
         by: dict[str, list[dict]] = {}
         for r in rows:
             by.setdefault(r["user_id"], []).append(r)
