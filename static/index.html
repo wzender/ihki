@@ -5248,9 +5248,11 @@ const levelLabel=(v,staff=TEACHER_ACCOUNT&&!PREVIEW)=>v?v.name+(staff&&v.edition
 const editionOfLesson=id=>(ALL_LEVELS.find(v=>v.id===(ALL_LESSONS.find(l=>l.id===id)||{}).level)||{}).edition;
 const lessonName=l=>l?(ALL_LEVELS.length>1?levelLabel(levelOf(l))+" · ":"")+l.name:"";
 function lessonsWord(ls){   // lessons of one level by their numbers: "שיעור 3", "שיעורים 3–10", "שיעורים 1–2, 5"
-  const runs=[]; for(const l of ls){ const r=runs[runs.length-1]; if(r&&l.n===r[1]+1) r[1]=l.n; else runs.push([l.n,l.n]); }
+  const named=ls.filter(l=>l.n==null).map(l=>l.name), numbered=ls.filter(l=>l.n!=null);   // "שיעור הכנה" has no number
+  const runs=[]; for(const l of numbered){ const r=runs[runs.length-1]; if(r&&l.n===r[1]+1) r[1]=l.n; else runs.push([l.n,l.n]); }
   // each run isolated left to right, so Hebrew text around it does not turn "1–10" into "10–1"
-  return (ls.length>1?"שיעורים ":"שיעור ")+runs.map(([a,b])=>a===b?a:`\u2066${a}–${b}\u2069`).join(", ");
+  const nums=runs.length?(numbered.length>1?"שיעורים ":"שיעור ")+runs.map(([a,b])=>a===b?a:`\u2066${a}–${b}\u2069`).join(", "):"";
+  return [...named,nums].filter(Boolean).join(", ");
 }
 const byLevel=ls=>ALL_LEVELS.map(level=>({level,lessons:ls.filter(l=>l.level===level.id)})).filter(g=>g.lessons.length);
 const unfolded=new Set();   // the finished lessons opened on the path in this visit
@@ -9043,7 +9045,7 @@ function drawFlags(){
       detailCell.append(reporter);
       /* which exercise this is, and what the stored diagnosis can and cannot tell the reviewer */
       const topic=ALL_CATS.find(c=>c.id===f.cat)||GAMES.find(g=>g.id===f.cat);
-      detailCell.append(mark("",`התרגיל: ${f.he||f.phrase||"—"}`+(topic?` · ${topic.name}${topic.lesson?` · שיעור ${topic.lesson}`:""}`:` · ${f.cat||""}`),"p"));
+      detailCell.append(mark("",`התרגיל: ${f.he||f.phrase||"—"}`+(topic?` · ${topic.name}${topic.lesson?` · ${(ALL_LESSONS.find(l=>l.id===topic.lesson)||{}).name||`שיעור ${topic.lesson}`}`:""}`:` · ${f.cat||""}`),"p"));
       const facts=[f.attempt_id?"מקושר לניסיון התרגול שעליו דווח":"לא מקושר לניסיון (דיווח מלפני הקישור, או שהניסיון לא נשמר)"];
       if(f.unrelated) facts.push("המערכת קבעה „משפט אחר?”: הציון הוגבל ל־30 בלי טיפים");
       if(!f.audio) facts.push("אין הקלטה שמורה");
@@ -9417,7 +9419,7 @@ function drawCourseTree(box){
     const written=new Set(level.lessons.map(l=>l.n));
     for(const lesson of level.lessons){
       const ld=document.createElement("details"); ld.className="sec course-lesson";
-      const ls=mark("","","summary"); ls.append(mark("",`שיעור ${(level.first||1)+lesson.n-1}`,"span"),mark("",`${lesson.topics.length} נושאים`,"small")); ld.append(ls);
+      const ls=mark("","","summary"); ls.append(mark("",lesson.display||`שיעור ${(level.first||1)+lesson.n-1}`,"span"),mark("",`${lesson.id} · ${lesson.topics.length} נושאים`,"small")); ld.append(ls);
       if(lesson.topics.some(t=>t.id===courseTopicCat)){ lv.open=true; ld.open=true; }
       const ul=mark("course-topics","","ul");
       for(const t of lesson.topics){
@@ -9436,17 +9438,21 @@ function drawCourseTree(box){
       f.onsubmit=e=>{ e.preventDefault(); if(!nm.value.trim()) return;
         const used=new Set(lesson.topics.map(t=>t.tid)); let tid="t1"; for(let i=1;used.has(tid);i++) tid=`t${i}`;
         courseChange({op:"add_topic",level:level.level,n:lesson.n,tid,name:nm.value.trim(),kind:kind.value},out=>{ courseTopicCat=out.cat; }); };
-      add.append(f); ld.append(add); lv.append(ld);
+      add.append(f); ld.append(add); ld.append(courseLessonLabel(level,lesson)); lv.append(ld);
     }
     const edit=document.createElement("details"); edit.className="course-add course-level-edit"; edit.append(mark("","✏️ עריכת השלב","summary"));
     const lf=document.createElement("form"); lf.className="course-form";
     const ln=document.createElement("input"); ln.value=level.name; ln.setAttribute("aria-label","שם השלב");
     const lc=document.createElement("input"); lc.type="number"; lc.min=Math.max(1,...level.lessons.map(l=>l.n)); lc.max=60; lc.value=level.count; lc.setAttribute("aria-label","מספר השיעורים בשלב");
-    const ls=mark("btn primary","שמירה","button"); ls.type="submit"; lf.append(ln,lc,ls);
+    // the number its first numbered lesson is shown as ("שיעור 19"); a lesson with a name of its own takes none
+    const lfst=document.createElement("input"); lfst.type="number"; lfst.min=1; lfst.max=1000; lfst.value=level.first||1;
+    lfst.setAttribute("aria-label","מספר השיעור הראשון"); lfst.title="מספר השיעור הראשון בשלב";
+    const ls=mark("btn primary","שמירה","button"); ls.type="submit"; lf.append(ln,lc,lfst,ls);
     lf.onsubmit=e=>{ e.preventDefault(); const op={op:"update_level",level:level.level};
       if(ln.value.trim()&&ln.value.trim()!==level.name) op.name=ln.value.trim();
       if(+lc.value!==level.count) op.count=+lc.value;
-      if(op.name||op.count) courseChange(op); };
+      if(+lfst.value&&+lfst.value!==(level.first||1)) op.first=+lfst.value;
+      if(op.name||op.count||op.first) courseChange(op); };
     edit.append(lf);
     const last=COURSE_TAB.outline.filter(v=>v.edition===level.edition).pop();   // the last level of its edition
     if(level===last&&level.level!==1&&!level.lessons.length){
@@ -9456,7 +9462,8 @@ function drawCourseTree(box){
     lv.append(edit);
     const missing=[]; for(let n=1;n<=level.count;n++) if(!written.has(n)) missing.push(n);
     if(missing.length){ const row=mark("course-missing",""); row.append(mark("meta","שיעורים מתוכננים:","span"));
-      for(const n of missing){ const b=mark("btn",`כתיבת שיעור ${(level.first||1)+n-1}`,"button"); b.onclick=()=>courseChange({op:"add_lesson",level:level.level,n}); row.append(b); }
+      const planned=Object.fromEntries((level.planned||[]).map(p=>[p.n,p.display]));
+      for(const n of missing){ const b=mark("btn",`כתיבת ${planned[n]||`שיעור ${(level.first||1)+n-1}`}`,"button"); b.onclick=()=>courseChange({op:"add_lesson",level:level.level,n}); row.append(b); }
       lv.append(row); }
     card.append(lv);
   }
@@ -9487,6 +9494,17 @@ function drawCourseVersions(box){
     ul.append(li);
   }
   card.append(ul);
+}
+/* A lesson's name for learners in place of its number ("שיעור הכנה"): it takes no number, the next one goes on from
+   the level's first; emptied, it is numbered again. A draft change, as every other. */
+function courseLessonLabel(level,lesson){
+  const box=document.createElement("details"); box.className="course-add course-lesson-label"; box.append(mark("","🏷️ שם במקום מספר","summary"));
+  const f=document.createElement("form"); f.className="course-form";
+  const t=document.createElement("input"); t.maxLength=40; t.value=lesson.label||""; t.placeholder="למשל שיעור הכנה (ריק: מספר רגיל)"; t.setAttribute("aria-label","שם השיעור");
+  const go=mark("btn primary","שמירה","button"); go.type="submit"; f.append(t,go);
+  f.onsubmit=e=>{ e.preventDefault(); const v=t.value.trim(); if(v===(lesson.label||"")) return;
+    courseChange({op:"update_lesson",level:level.level,n:lesson.n,label:v||null}); };
+  box.append(f); return box;
 }
 function drawCourseTab(){
   const box=$("mCourse"); box.replaceChildren();
@@ -10627,7 +10645,7 @@ function editClass(c){
   for(const box of [$("editHws").closest("fieldset"),$("editDailies").closest("fieldset")]) box.hidden=math;
   // the lessons by level: a level's box ticks all of it, its chips one lesson each; a new class starts with the first level
   const units=MATH_UNITS||[], groups=math?[{name:"מתמטיקה כיתה ט׳ · 5 יח״ל",items:units.map(u=>({id:u.id,label:u.name,title:`${u.count} מיומנויות`}))}]
-    :ALL_LEVELS.map(v=>({name:levelLabel(v,true),items:ALL_LESSONS.filter(l=>l.level===v.id).map(l=>({id:l.id,label:String(l.n),soon:l.soon,title:l.soon?`${l.name}: עוד לא מוכן, ייפתח לכיתה כשיהיה`:l.name}))}));
+    :ALL_LEVELS.map(v=>({name:levelLabel(v,true),items:ALL_LESSONS.filter(l=>l.level===v.id).map(l=>({id:l.id,label:l.n!=null?String(l.n):l.name,soon:l.soon,title:l.soon?`${l.name}: עוד לא מוכן, ייפתח לכיתה כשיהיה`:l.name}))}));
   const pick=$("editLessons"), chosen=c?c.lessons:math?units.map(u=>u.id):ALL_LESSONS.filter(l=>l.level===(ALL_LEVELS[0]||{}).id).map(l=>l.id);
   pick.innerHTML="";
   if(math&&!units.length) pick.append(mark("note","לא הצלחנו לטעון את יחידות המתמטיקה. לחצו „רענון” ונסו שוב.","p"));

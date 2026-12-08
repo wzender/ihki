@@ -1015,14 +1015,18 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                                     "subject": str(item["subject"]),
                                     **({"edition": item["edition"]} if item.get("edition") else {}),
                                     "content_count": len(item.get("content_ids") or []),
+                                    **({"lessons": list(item["lessons"])} if item.get("lessons") else {}),
                                     "assignment_behavior": "snapshot_current_content"}
                                    for item in content_collections() if item.get("subject") in subjects]
                 result = {"collections": collections}
-                result["topics"] = [{"id": topic, "lesson": lesson}
+                display = getattr(app.state, "lesson_display", {})
+                result["topics"] = [{"id": topic, "lesson": lesson,
+                                     **({"lesson_display": display[lesson]} if lesson in display else {})}
                                      for topic, lesson in getattr(app.state, "class_topics", {}).items()
                                      if any(lesson in row.get("lessons", ()) for row in rows)]
                 result["voices"] = list(getattr(app.state, "teacher_voice_names", ()))
-                result["placements"] = [{"lesson": lesson, "minimum": 0, "maximum": count}
+                result["placements"] = [{"lesson": lesson, **({"lesson_display": display[lesson]} if lesson in display else {}),
+                                         "minimum": 0, "maximum": count}
                                         for lesson, count in getattr(app.state, "lesson_topic_counts", {}).items()]
                 if teacher_operations.is_subject_admin(current):
                     result.update(teacher_operations.public_content(store, current))

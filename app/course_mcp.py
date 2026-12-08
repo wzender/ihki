@@ -20,7 +20,7 @@ log = logging.getLogger("ihki.course_mcp")
 
 DRAFT_OPERATIONS = ("add_items", "update_item", "delete_items", "move_item", "replace_topic_items", "set_generator",
                     "add_topic", "update_topic", "delete_topic", "move_topic", "add_lesson", "add_level",
-                    "update_level", "delete_level", "add_edition", "delete_edition")
+                    "update_level", "update_lesson", "delete_level", "add_edition", "delete_edition")
 OPERATIONS = DRAFT_OPERATIONS + ("add_word",)
 STALE = "הטיוטה השתנתה מאז שהשינוי הוכן. הכינו אותו מחדש"
 INVALID = "האישור אינו תקף, פג תוקף, שייך למשתמש אחר או כבר נוצל."
@@ -44,8 +44,13 @@ CHANGE_HELP = (
     "get numbers of their own (11, 12...; lessons \"11.1\"...) and its lessons count from שיעור 1. Its learners see "
     "\"שלב א\", the staff see it with its edition); add_edition {edition} (names a new edition before its "
     "first level, e.g. {\"edition\": \"ינואר 2027\"}, so the panel lists it; add_level with that edition fills it); "
-    "delete_edition {edition} (one that has no level); update_level {level, name?, count?} (rename, or plan more "
-    "lessons); delete_level {level} (the last level of an edition, while it has no written lesson); "
+    "delete_edition {edition} (one that has no level); update_level {level, name?, count?, first?} (rename, plan "
+    "more lessons, or set the number its first numbered lesson is shown as: learners see \"שיעור <first>\" and on); "
+    "update_lesson {level, n, label?} (a lesson's name for learners in place of its number, e.g. {\"level\": 5, "
+    "\"n\": 1, \"label\": \"שיעור הכנה\"}: it takes no number and the next lesson is numbered from `first`; an empty "
+    "or null label numbers it again. Written or planned; its id, topics, items, learners' progress and the classes "
+    "and homework that name it stay. `count` still counts every lesson, the named ones too; the effect lists each "
+    "lesson's name before and after in `lesson_names`); delete_level {level} (the last level of an edition, while it has no written lesson); "
     "add_word {word (Arabic letters), tr (Hebrew letters, pointed), meaning}. An item's Arabic is written in Arabic "
     "letters (ar) or in Hebrew letters (tr), one of them; a word in Hebrew letters the course's dictionary does not "
     "have is read by rule and listed in `guessed`.")
@@ -97,7 +102,10 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
 
     # ---- reading ----
 
-    @tool(description=("The course's workbook as a tree, without its sentences: levels, their written lessons, and "
+    @tool(description=("The course's workbook as a tree, without its sentences: levels (with `first`, the number "
+                       "its first numbered lesson is shown as), their written lessons, each with `label` (its name "
+                       "in place of a number, or null) and `display` (what learners see: \"שיעור הכנה\" or "
+                       "\"שיעור 19\"), the lessons still planned (`planned`, the same), and "
                        "each lesson's topics (id such as \"l1-say\", name, kind, how many items, and whether it is a "
                        "conjugation table). of=\"draft\" (the default) reads the draft being edited, or the "
                        "published course while there is no draft; of=\"published\" reads what learners have now. "

@@ -703,7 +703,10 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         state.class_content_collections = [
             {"id": f"arabic-stage-{level['id']}", "name": staff_level_name(level), "subject": SUBJECT_LABELS["arabic"],
              "edition": level.get("edition") or "",
-             "content_ids": [lesson["id"] for lesson in LESSONS if lesson["level"] == level["id"]]}
+             "content_ids": [lesson["id"] for lesson in LESSONS if lesson["level"] == level["id"]],
+             # what learners see as each lesson's name: "שיעור 19", or a name in place of a number ("שיעור הכנה")
+             "lessons": [{"id": lesson["id"], "display": lesson.get("display") or lesson["name"]}
+                         for lesson in LESSONS if lesson["level"] == level["id"]]}
             for level in LEVELS
         ] + [
             {"id": f"math-unit-{unit['id']}", "name": unit["name"], "subject": SUBJECT_LABELS["math"],
@@ -711,6 +714,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             for unit in algebra9()["units"]
         ]
         state.class_topics = {category["id"]: category["lesson"] for category in CATEGORIES}
+        state.lesson_display = {lesson["id"]: lesson.get("display") or lesson["name"] for lesson in LESSONS}
         state.teacher_lessons = list(READY_LESSONS)
         state.teacher_levels = list(LEVEL_IDS)
         state.lesson_topic_counts = dict(LESSON_TOPICS)

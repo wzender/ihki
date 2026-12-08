@@ -21,8 +21,12 @@ is not touched. Operations (`op["op"]`), each naming the topic by its id (`cat`,
                                                            the last level's), with `count` planned lessons shown from
                                                            `first` (by default on from that one's; a new edition's
                                                            levels are numbered in a block of their own, from שיעור 1)
-  update_level {level, name?, count?}                       its name, or how many lessons it plans (not fewer than
-                                                           the highest written one)
+  update_level {level, name?, count?, first?}               its name, how many lessons it plans (not fewer than the
+                                                           highest written one), or the number its lessons start from
+  update_lesson {level, n, label?}                          the lesson's name for learners ("שיעור הכנה"), in place
+                                                           of a number: it takes none, and the next lesson goes on
+                                                           from `first`; an empty label numbers it again. Written or
+                                                           planned; its id, and so its progress and classes, stay
   delete_level {level}                                      the last level, while none of its lessons is written
 `diff(old, new)` compares two documents by their compiled phrases' ids and their topics' ids.
 """
@@ -244,6 +248,30 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
             if count < written:
                 raise CourseError(f"שיעור {written} של {lv['name']} כתוב, ולכן השלב צריך לפחות {written} שיעורים")
             lv["count"] = count
+            if lv.get("labels"):   # a planned lesson that is no longer planned has no name
+                lv["labels"] = {k: v for k, v in lv["labels"].items() if int(k) <= count}
+                if not lv["labels"]:
+                    del lv["labels"]
+        if op.get("first") not in (None, ""):
+            lv["first"] = _count(op["first"], "מספר השיעור הראשון", 1000)
+    elif kind == "update_lesson":
+        lv = _level(new, op.get("level"))
+        try:
+            n = int(op.get("n"))
+        except (TypeError, ValueError):
+            n = 0
+        if not 1 <= n <= lv["count"]:
+            raise CourseError(f"בשלב {lv['name']} אין שיעור {op.get('n')} (יש בו {lv['count']} שיעורים)")
+        label = " ".join(str(op.get("label") or "").split())
+        if len(label) > course.MAX_LABEL:
+            raise CourseError(f"שם השיעור ארוך מדי (עד {course.MAX_LABEL} תווים)")
+        labels = {k: v for k, v in (lv.get("labels") or {}).items() if k != str(n)}
+        if label:
+            labels[str(n)] = label
+        if labels:
+            lv["labels"] = dict(sorted(labels.items(), key=lambda kv: int(kv[0])))
+        else:
+            lv.pop("labels", None)
     elif kind == "add_edition":   # an edition named before its first level, so it can be chosen and filled
         name = " ".join(str(op.get("edition") or "").split())
         if not name:
@@ -372,13 +400,28 @@ def diff(old: dict, new: dict) -> dict:
             moved.append({**item(after), "from_seq": before.get("seq"), "to_seq": after.get("seq")})
     old_lv, new_lv = {v["id"]: v for v in a.levels}, {v["id"]: v for v in b.levels}
     planned = lambda c, lv: sum(l["level"] == lv for l in c.lessons)
+    firsts = lambda doc: {str(v["level"]): v.get("first", 1) for v in doc["levels"]}
+    old_first, new_first = firsts(old), firsts(new)
+    # what learners see as each lesson's name, for every lesson of a level where any of them changed:
+    # "5.1: שיעור 18 → שיעור הכנה", "5.2: שיעור 19 (ללא שינוי)"
+    was_name = {l["id"]: l["name"] for l in a.lessons}
+    renamed = [l for l in b.lessons if l["id"] in was_name and was_name[l["id"]] != l["name"]]
+    touched = {l["level"] for l in renamed}
+    lesson_names = [f"{l['id']}: {was_name[l['id']]} → {l['name']}" if was_name[l["id"]] != l["name"]
+                    else f"{l['id']}: {l['name']} (ללא שינוי)"
+                    for l in b.lessons if l["level"] in touched and l["id"] in was_name]
     return {
         "levels_added": [{"id": i, "name": new_lv[i]["name"], "lessons": planned(b, i)} for i in new_lv.keys() - old_lv.keys()],
         "levels_deleted": [{"id": i, "name": old_lv[i]["name"]} for i in old_lv.keys() - new_lv.keys()],
         "levels_changed": [{"id": i, "name": new_lv[i]["name"], "was": old_lv[i]["name"],
-                            "lessons": planned(b, i), "lessons_were": planned(a, i)}
+                            "lessons": planned(b, i), "lessons_were": planned(a, i),
+                            **({"first": new_first.get(i), "first_was": old_first.get(i)}
+                               if old_first.get(i) != new_first.get(i) else {})}
                            for i in sorted(old_lv.keys() & new_lv.keys())
-                           if old_lv[i]["name"] != new_lv[i]["name"] or planned(a, i) != planned(b, i)],
+                           if old_lv[i]["name"] != new_lv[i]["name"] or planned(a, i) != planned(b, i)
+                           or old_first.get(i) != new_first.get(i)],
+        "lessons_renamed": [{"id": l["id"], "from": was_name[l["id"]], "to": l["name"]} for l in renamed],
+        "lesson_names": lesson_names,
         "lessons_written": sorted(written(b.lessons) - written(a.lessons)),
         "lessons_unwritten": sorted(written(a.lessons) - written(b.lessons)),
         "topics_added": [{"id": c, "name": new_cats[c]["name"]} for c in new_cats.keys() - old_cats.keys()],

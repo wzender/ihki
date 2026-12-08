@@ -285,13 +285,20 @@ def outline(doc: dict, level: int | None = None) -> list[dict]:
     for lv in doc["levels"]:
         if level is not None and lv["level"] != level:
             continue
+        shown = course.display_names(lv)
+        label = lambda n: (lv.get("labels") or {}).get(str(n)) or None
+        written = {lesson["n"] for lesson in lv.get("lessons") or []}
         out.append({"level": lv["level"], "name": lv["name"], "edition": course.edition_of(lv), "count": lv["count"],
                     "first": lv.get("first", 1), "lessons": [
             {"id": course.workbook.lesson_id(lv["level"], lesson["n"]), "n": lesson["n"],
+             "label": label(lesson["n"]), "display": shown[lesson["n"]][0],
              "topics": [{"id": course.cat_of(lv["level"], lesson["n"], t["tid"]), "tid": t["tid"],
                          "name": t["name"], "kind": t["kind"], "generated": "generator" in t,
                          "size": len(t.get("items") or t.get("ids") or {})} for t in lesson["topics"]]}
-            for lesson in lv.get("lessons") or []]})
+            for lesson in lv.get("lessons") or []],
+            # the level's lessons not written yet, as learners see them (coming soon)
+            "planned": [{"id": course.workbook.lesson_id(lv["level"], n), "n": n, "label": label(n), "display": d}
+                        for n, (d, _number) in shown.items() if n not in written]})
     return out
 
 

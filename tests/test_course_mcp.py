@@ -166,3 +166,29 @@ def test_the_instructions_explain_drafts_preview_and_publishing(mcp):
     assert set(change.input_schema["properties"]) == {"operation", "change"}
     assert "replace_topic_items" in change.input_schema["properties"]["operation"]["enum"]
     assert "only after the manager" in change.description and "learners" in tools["prepare_course_publish"].description
+
+
+def test_a_lesson_is_named_and_a_levels_numbering_moved_with_their_preview(mcp):
+    auth, store, call = mcp
+    named = call("prepare_course_change", operation="update_lesson", change={"level": 2, "n": 1, "label": "שיעור הכנה"})
+    assert named["ok"] and named["effect"]["lessons_renamed"][0] == {"id": "2.1", "from": "שיעור 10", "to": "שיעור הכנה"}
+    assert named["effect"]["lesson_names"][:2] == ["2.1: שיעור 10 → שיעור הכנה", "2.2: שיעור 11 → שיעור 10"]
+    assert call("publish_course_change", approval_id=named["approval_id"])["ok"]
+    moved = call("prepare_course_change", operation="update_level", change={"level": 2, "first": 11})
+    assert moved["ok"] and moved["effect"]["levels_changed"][0]["first"] == 11
+    assert "2.2: שיעור 10 → שיעור 11" in moved["effect"]["lesson_names"]   # against the draft
+    assert call("publish_course_change", approval_id=moved["approval_id"])["ok"]
+    level_2 = call("get_course_outline", level=2)["levels"][0]
+    shown = {l["id"]: (l["label"], l["display"]) for l in level_2["lessons"] + level_2["planned"]}
+    assert shown["2.1"] == ("שיעור הכנה", "שיעור הכנה") and shown["2.2"] == (None, "שיעור 11")
+    publish = call("prepare_course_publish")
+    # against what learners have now: the named lesson, and the next one keeps its number
+    assert publish["ok"] and publish["effect"]["lesson_names"][:2] == ["2.1: שיעור 10 → שיעור הכנה", "2.2: שיעור 11 (ללא שינוי)"]
+    assert auth.rows[1]["status"] == "published" and "labels" not in auth.rows[1]["document"]["levels"][1]   # learners: not yet
+
+
+def test_a_slash_in_an_items_hebrew_letters_is_kept(mcp):
+    auth, store, call = mcp
+    prepared = call("prepare_course_change", operation="add_items",
+                    change={"cat": "l1-say", "items": [{"he": "הראשון / הראשונה", "tr": "אֵלְאַוַّל / אֵלְאוּלַא"}]})
+    assert prepared["ok"] and prepared["items_after"][-1]["tr"] == "אֵלְאַוַّל / אֵלְאוּלַא"

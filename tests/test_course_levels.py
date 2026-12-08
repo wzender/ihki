@@ -86,7 +86,8 @@ def test_a_published_level_reaches_the_class_tools_and_the_library_at_once(ready
         store.change({"op": "add_level", "name": "שלב ג", "count": 10}, "boss")
         for op in ({"op": "add_lesson", "level": 3, "n": 1},
                    {"op": "add_topic", "level": 3, "n": 1, "tid": "say", "name": "בשוק", "kind": "say"},
-                   {"op": "add_items", "cat": "l3.1-say", "items": [{"he": "שלום", "ar": "مرحبا"}]}):
+                   {"op": "add_items", "cat": "l3.1-say", "items": [{"he": "שלום", "ar": "مرحبا"}]},
+            {"op": "update_lesson", "level": 3, "n": 1, "label": "שיעור הכנה"}):
             store.change(op, "boss", auth.course_draft()["updated_at"])
         assert "3" not in state.teacher_levels   # a draft changes nothing yet
         out = c.post("/api/course/publish", json={"number": 2, "confirm": True}, headers=MANAGER)
@@ -98,15 +99,58 @@ def test_a_published_level_reaches_the_class_tools_and_the_library_at_once(ready
         assert library.lesson_section("3.1") == "lesson-3-1"   # under שלב ג's section of the digital library
         served = c.get("/api/phrases", headers=STUDENT).json()
         assert {"id": "3", "name": "שלב ג", "edition": "פברואר 2026"} in served["levels"]
-        assert any(l["id"] == "3.1" and l["name"] == "שיעור 19" for l in served["lessons"])
+        assert any(l["id"] == "3.1" and l["name"] == "שיעור הכנה" and l["n"] is None for l in served["lessons"])
+        assert any(l["id"] == "3.2" and l["name"] == "שיעור 19" for l in served["lessons"])   # numbered on from first
         # the MCP's class tools offer it too
         session = Session(auth, store)
         session.server, _, _ = __import__("app.grok_mcp", fromlist=["build"]).build(
             c.app, actor_provider=lambda: {**ACTOR, "permissions": ["*"], "subject": "ערבית"})
         listed = session("list_class_content_collections")
-        assert any(col["id"] == "arabic-stage-3" for col in listed["collections"])
+        stage_3 = next(col for col in listed["collections"] if col["id"] == "arabic-stage-3")
+        assert stage_3["lessons"][:2] == [{"id": "3.1", "display": "שיעור הכנה"}, {"id": "3.2", "display": "שיעור 19"}]
+        options = session("list_teacher_options")
+        assert {"lesson": "3.1", "lesson_display": "שיעור הכנה", "minimum": 0, "maximum": 1} in options["placements"]
         # and publishing version 1 again takes it away
         assert c.post("/api/course/publish", json={"number": 1, "confirm": True}, headers=MANAGER).json()["published"]
         assert "3" not in state.teacher_levels and library.lesson_section("3.1") is None
         assert not any(col["id"] == "arabic-stage-3" for col in state.class_content_collections)
     assert phrases.LEVELS[-1]["id"] == "2"
+
+
+# ---- a lesson named in place of its number (update_lesson), and the number a level's lessons start from -------------
+
+def prep_level(doc):
+    """שלב ג as the February edition has it: lessons from שיעור 18, its first a preparation lesson."""
+    new, _ = apply(doc, {"op": "add_level", "name": "שלב ג", "count": 10, "first": 18})
+    new, _ = apply(new, {"op": "add_lesson", "level": 3, "n": 1})
+    return new
+
+
+def test_a_named_lesson_takes_no_number_and_the_next_goes_on_from_first(doc):
+    before = prep_level(doc)
+    named, _ = apply(before, {"op": "update_lesson", "level": 3, "n": 1, "label": "שיעור הכנה"})
+    after, _ = apply(named, {"op": "update_level", "level": 3, "first": 19})
+    lessons = {l["id"]: l for l in course.compile_course(after).lessons if l["level"] == "3"}
+    assert lessons["3.1"]["name"] == "שיעור הכנה" and lessons["3.1"]["n"] is None and lessons["3.1"]["label"] == "שיעור הכנה"
+    assert [lessons[f"3.{n}"]["name"] for n in range(2, 11)] == [f"שיעור {k}" for k in range(19, 28)]
+    assert after["levels"][-1]["count"] == 10   # still counts every lesson, the named one too
+    d = diff(before, after)
+    assert d["levels_changed"][0]["first"] == 19 and d["levels_changed"][0]["first_was"] == 18
+    assert d["lesson_names"][:2] == ["3.1: שיעור 18 → שיעור הכנה", "3.2: שיעור 19 (ללא שינוי)"]
+    assert d["lessons_renamed"] == [{"id": "3.1", "from": "שיעור 18", "to": "שיעור הכנה"}]
+    assert d["lessons_written"] == [] and d["topics_deleted"] == [] and d["items_deleted"] == []   # ids stay
+    again, _ = apply(after, {"op": "update_lesson", "level": 3, "n": 1, "label": ""})   # numbered again
+    assert "labels" not in again["levels"][-1]
+    assert next(l for l in course.compile_course(again).lessons if l["id"] == "3.1")["name"] == "שיעור 19"
+
+
+def test_a_planned_lesson_can_be_named_and_wrong_ones_are_refused(doc):
+    new, _ = apply(prep_level(doc), {"op": "update_lesson", "level": 3, "n": 10, "label": "חזרה"})
+    assert next(l for l in course.compile_course(new).lessons if l["id"] == "3.10")["name"] == "חזרה"
+    shorter, _ = apply(new, {"op": "update_level", "level": 3, "count": 9})   # no longer planned: its name goes
+    assert "labels" not in shorter["levels"][-1]
+    for bad in ({"op": "update_lesson", "level": 3, "n": 11, "label": "x"}, {"op": "update_lesson", "level": 9, "n": 1},
+                {"op": "update_lesson", "level": 3, "n": 1, "label": "א" * 41},
+                {"op": "update_level", "level": 3, "first": 0}):
+        with pytest.raises(CourseError):
+            apply(new, bad)

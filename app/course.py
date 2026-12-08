@@ -6,9 +6,12 @@ Until course versions are stored (in Supabase), the document is the code workboo
 
 The document (FORMAT 1):
   {"format": 1, "next_item_id": int, "reserved": [[first, end], ...],
-   "levels": [{"level": 1, "name": "שלב א", "count": 10, "first": 1,
+   "levels": [{"level": 1, "name": "שלב א", "count": 10, "first": 1, "labels": {"1": "שיעור הכנה"}?,
                "lessons": [{"n": 1, "topics": [topic, ...]}, ...]}, ...]}
 A level's lessons 1..count that the document does not have are planned ("soon").
+A lesson is shown as "שיעור <number>", the level's lessons numbered from `first`; one the level's `labels` names (by its
+n, written or planned) is shown by that name instead and takes no number: the next lesson goes on from where the
+numbering was (`display_names`). Its id (level.n) stays, so its progress, topics and classes do.
 A topic: {"tid", "name", "kind" (KINDS), "ordered": bool} and either
   "items": [{"id", "key", "he", "ar" | "tr", "he_say"?}, ...]: an item's Arabic in Arabic script ("ar", read with the
       course dictionary) or in Hebrew letters ("tr", read as teacher texts are, words the dictionary lacks by rule); or
@@ -67,6 +70,23 @@ def editions(doc: dict) -> list[str]:
     for name in [edition_of(lv) for lv in doc.get("levels") or []] + list(doc.get("editions") or []):
         if name not in out:
             out.append(name)
+    return out
+
+
+MAX_LABEL = 40
+
+
+def display_names(level: dict) -> dict[int, tuple[str, int | None]]:
+    """Each of the level's lessons 1..count: (what learners see, its number). A lesson its `labels` names shows that
+    name and has no number; the others are "שיעור <number>", numbered on from `first` past the named ones."""
+    labels, number, out = level.get("labels") or {}, level.get("first", 1), {}
+    for n in range(1, int(level.get("count") or 0) + 1):
+        label = " ".join(str(labels.get(str(n)) or "").split())
+        if label:
+            out[n] = (label, None)
+        else:
+            out[n] = (f"שיעור {number}", number)
+            number += 1
     return out
 
 
@@ -205,6 +225,11 @@ def validate(doc: dict) -> None:
         if not str(level.get("name") or "").strip() or not isinstance(count, int) or isinstance(count, bool) \
                 or not 1 <= count <= MAX_LEVEL_LESSONS or not isinstance(level.get("first", 1), int):
             raise CourseError(f"שלב {number}: צריך שם ומספר שיעורים בין 1 ל-{MAX_LEVEL_LESSONS}")
+        labels = level.get("labels")
+        if labels is not None and (not isinstance(labels, dict) or any(
+                not str(k).isdigit() or not 1 <= int(k) <= count or not isinstance(v, str) or not v.strip()
+                or len(v.strip()) > MAX_LABEL for k, v in labels.items())):
+            raise CourseError(f"שלב {number}: שמות השיעורים אינם תקינים (שם לשיעור קיים בשלב, עד {MAX_LABEL} תווים)")
         for lesson in level.get("lessons") or []:
             n = lesson.get("n")
             if not isinstance(n, int) or not 1 <= n <= int(level.get("count") or 0) or (number, n) in seen_lessons:
@@ -252,9 +277,10 @@ def compile_course(doc: dict) -> Compiled:
     for level in doc["levels"]:
         number, written = level["level"], {lesson["n"]: lesson for lesson in level.get("lessons") or []}
         levels.append({"id": str(number), "name": level["name"], "edition": edition_of(level)})
-        for n in range(1, level["count"] + 1):
-            lessons.append({"id": workbook.lesson_id(number, n), "name": f"שיעור {n + level.get('first', 1) - 1}",
-                            "level": str(number), "n": n + level.get("first", 1) - 1,
+        for n, (display, shown) in display_names(level).items():
+            label = (level.get("labels") or {}).get(str(n))
+            lessons.append({"id": workbook.lesson_id(number, n), "name": display,
+                            "level": str(number), "n": shown, **({"label": label.strip()} if label else {}),
                             **({} if n in written else {"soon": True})})
     for level in doc["levels"]:
         number = level["level"]
@@ -305,10 +331,11 @@ def _topic_phrases(cat: str, topic: dict) -> tuple[list[dict], list[str]]:
         if missing:
             raise CourseError(f"{cat}: לצורות {', '.join(missing[:3])} אין מזהה")
         return [{"id": ids[p["he"]], "key": p["he"], **p} for p in made], []
-    items, guessed = [], []
+    items, guessed, written = [], [], []
     for item in topic.get("items") or []:
         if item.get("ar"):
             sentence = item["ar"]
+            written.append(None)
         else:   # Arabic in Hebrew letters: read as a teacher text's line is, with a dialogue's speaker name cut first
             tr = item["tr"]
             m = workbook.SPEAKER.match(item["he"])
@@ -316,12 +343,15 @@ def _topic_phrases(cat: str, topic: dict) -> tuple[list[dict], list[str]]:
                 tr = workbook.SPEAKER.sub("", tr)
             sentence, new = read_line(tr)
             guessed += [w for w in new if w not in guessed]
+            # shown as written: reading skips what is not a word ("/" between two forms, a dash), the line keeps it
+            written.append(" ".join(tr.split()))
         items.append((item["he"], sentence, *([item["he_say"]] if item.get("he_say") else [])))
     try:
         made = workbook.topic_phrases(cat, kind, ordered, items, speakers, **extra)
     except KeyError as e:   # a word in Arabic script that the course dictionary lacks
         raise CourseError(f"{cat}: {e.args[0]}") from None
-    return [{"id": item["id"], "key": item["key"], **p} for item, p in zip(topic["items"], made)], guessed
+    return [{"id": item["id"], "key": item["key"], **p, **({"tr": shown} if shown else {})}
+            for item, p, shown in zip(topic["items"], made, written)], guessed
 
 
 # ---- the course dictionary: the words teachers added (course_lexicon), over the code's LEX --------------------------

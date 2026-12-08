@@ -238,3 +238,27 @@ def test_a_new_class_is_asked_its_edition_first_and_given_only_that_editions_lev
     assert r["asked"] and r["editions"] == ["פברואר 2026", "ינואר 2027"] and r["levelsBefore"], r
     assert r["refused"] == "בחרו באיזו מהדורה הכיתה לומדת." and r["stillAsking"]
     assert r["msgAfter"] == "" and r["levels"] == ["שלב א"] and r["level"] == "11"
+
+
+NAME_LESSON = """
+window.confirm=()=>true;
+await sleep(800); showManage(); await sleep(300);
+document.querySelector('#mModes [data-mode="course"]').click();
+await until(()=>document.querySelector("#mCourse .course-editions button"),8000);
+document.querySelector("#mCourse .course-editions button").click();
+await until(()=>document.querySelector("#mCourse .course-tree"),8000);
+const lessonOf=id=>[...document.querySelectorAll("#mCourse .course-lesson")].find(d=>d.querySelector("summary small").textContent.startsWith(id+" "));
+out.before=lessonOf("2.1").querySelector("summary span").textContent;
+const box=lessonOf("2.1").querySelector(".course-lesson-label"); box.open=true;
+box.querySelector("input").value="שיעור הכנה"; box.querySelector("form").requestSubmit();
+await until(()=>lessonOf("2.1")&&lessonOf("2.1").querySelector("summary span").textContent==="שיעור הכנה",8000);
+out.after=[lessonOf("2.1"),lessonOf("2.2")].map(d=>d.querySelector("summary span").textContent);
+"""
+
+
+def test_a_lesson_is_named_in_place_of_its_number_from_the_panel(course_site):
+    r = course_site("boss@x.com", NAME_LESSON)
+    assert r["before"] == "שיעור 10" and r["after"] == ["שיעור הכנה", "שיעור 10"]
+    levels = course_site.versions.rows[2]["document"]["levels"]
+    assert levels[1]["labels"] == {"1": "שיעור הכנה"}   # in the draft; the published version is untouched
+    assert "labels" not in course_site.versions.rows[1]["document"]["levels"][1]

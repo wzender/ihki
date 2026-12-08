@@ -44,6 +44,7 @@ def available_collections(actor: dict, collections: list[dict[str, Any]]) -> lis
     return [{"id": str(item["id"]), "name": str(item["name"]), "subject": str(item["subject"]),
              **({"edition": item["edition"]} if item.get("edition") else {}),
              "content_count": len(item.get("content_ids") or []),
+             **({"lessons": list(item["lessons"])} if item.get("lessons") else {}),
              "assignment_behavior": "snapshot_current_content"}
             for item in collections if developer or (subject and item.get("subject") == subject)]
 
