@@ -2543,7 +2543,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <div class="fb-rating" role="radiogroup" aria-label="דירוג כללי"><span>איך החוויה באפליקציה?</span>
       <button type="button" data-r="1" aria-label="1 מתוך 5">1</button><button type="button" data-r="2" aria-label="2 מתוך 5">2</button><button type="button" data-r="3" aria-label="3 מתוך 5">3</button><button type="button" data-r="4" aria-label="4 מתוך 5">4</button><button type="button" data-r="5" aria-label="5 מתוך 5">5</button></div>
     <label>מה תרצו לספר?<textarea id="feedbackText" maxlength="1000" rows="4" placeholder="כמה מילים מספיקות. לא נשמרות הקלטות."></textarea></label>
-    <div class="fb-shot"><input type="file" id="feedbackShot" accept="image/*" hidden><button type="button" class="btn" id="feedbackShotBtn">📷 צירוף צילום מסך</button><span id="feedbackShotView" hidden><img id="feedbackShotImg" alt="צילום המסך שיצורף"><button type="button" class="btn" id="feedbackShotDrop" aria-label="הסרת צילום המסך">✕ הסרה</button></span></div>
+    <div class="fb-shot"><input type="file" id="feedbackShot" accept="image/*,application/pdf,.pdf" hidden><button type="button" class="btn" id="feedbackShotBtn">📎 צירוף צילום מסך או PDF</button><span id="feedbackShotView" hidden><img id="feedbackShotImg" alt="צילום המסך שיצורף"><span id="feedbackShotPdf" class="meta" hidden></span><button type="button" class="btn" id="feedbackShotDrop" aria-label="הסרת צילום המסך">✕ הסרה</button></span></div>
     <p class="fb-note" id="feedbackNote" aria-live="polite"></p>
     <div class="row"><button class="btn primary" id="feedbackSend">שליחה</button></div>
   </form>
@@ -8391,12 +8391,21 @@ function initFeedback(){
   // a screenshot: picked from the device (a phone's screenshots are in its gallery), shrunk here to a JPEG of at most
   // 1600 pixels a side, so even a large one is a few hundred KB; the server checks it again
   let shot=null;
-  const showShot=url=>{ shot=url; $("feedbackShotView").hidden=!url; $("feedbackShotBtn").hidden=!!url; $("feedbackShotImg").src=url||""; if(!url) $("feedbackShot").value=""; };
+  const showShot=(url,pdf)=>{ shot=url; $("feedbackShotView").hidden=!url; $("feedbackShotBtn").hidden=!!url;
+    $("feedbackShotImg").hidden=!!pdf; $("feedbackShotImg").src=pdf?"":url||""; $("feedbackShotPdf").hidden=!pdf; $("feedbackShotPdf").textContent=pdf?"📄 "+pdf:"";
+    if(!url) $("feedbackShot").value=""; };
   $("feedbackShotBtn").onclick=()=>$("feedbackShot").click();
   $("feedbackShotDrop").onclick=()=>showShot(null);
   $("feedbackShot").onchange=async()=>{
     const file=$("feedbackShot").files[0]; if(!file) return;
-    if(!file.type.startsWith("image/")){ note.textContent="אפשר לצרף רק תמונה."; return; }
+    if(file.type==="application/pdf"||/\.pdf$/i.test(file.name)){   // a document goes as it is: up to 10MB
+      if(file.size>FEEDBACK_MAX_PDF){ $("feedbackShot").value=""; note.textContent="קובץ ה-PDF גדול מדי (עד 10MB)."; return; }
+      note.textContent="מכינים את הקובץ…";
+      try{ showShot(await pdfDataUrl(file),file.name); note.textContent=""; }
+      catch{ showShot(null); note.textContent="לא הצלחנו לקרוא את הקובץ. נסו שוב."; }
+      return;
+    }
+    if(!file.type.startsWith("image/")){ note.textContent="אפשר לצרף תמונה או קובץ PDF."; return; }
     note.textContent="מכינים את התמונה…";
     try{ showShot(await shrinkImage(file,1600,.82)); note.textContent=""; }
     catch{ showShot(null); note.textContent="לא הצלחנו לקרוא את התמונה. נסו תמונה אחרת."; }
@@ -8408,11 +8417,17 @@ function initFeedback(){
       const res=await api("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
       const data=await res.json().catch(()=>({}));
       if(!res.ok){ note.textContent=data.detail||"השליחה נכשלה. נסו שוב."; send.disabled=false; return; }
-      note.textContent=shot&&!data.image?"המשוב נשלח, אבל צילום המסך לא נשמר 🙏":"תודה! המשוב נשלח 🙏";
+      note.textContent=shot&&!data.image?"המשוב נשלח, אבל הקובץ המצורף לא נשמר 🙏":"תודה! המשוב נשלח 🙏";
       $("feedbackText").value=""; rating=null; paint(); showShot(null);
       setTimeout(()=>{ if(dlg.open) dlg.close(); },1200);
     }catch(err){ note.textContent="אין חיבור. נסו שוב."; send.disabled=false; }
   };
+}
+const FEEDBACK_MAX_PDF=10*1024*1024;
+function pdfDataUrl(file){   // a PDF as a data URL, the media type set whatever the device calls it
+  return new Promise((done,fail)=>{ const r=new FileReader();
+    r.onload=()=>done(String(r.result).replace(/^data:[^;,]*;base64,/,"data:application/pdf;base64,"));
+    r.onerror=()=>fail(r.error); r.readAsDataURL(file); });
 }
 // an image file as a JPEG data URL, at most `side` pixels on its longer side (transparent parts on white)
 function shrinkImage(file,side,quality){
@@ -8533,7 +8548,7 @@ function feedbackText(rows){
     const head=[`#${r.id}`,kind,status,new Date(r.created_at).toLocaleString("he-IL"),r.rating?`${r.rating}/5`:"",[r.screen,r.item].filter(Boolean).join(" · "),r.version?`גרסה ${r.version}`:""].filter(Boolean).join(" | ");
     const lines=[head];
     if(r.message) lines.push(r.message);
-    if(r.image) lines.push("[מצורף צילום מסך]");
+    if(r.image) lines.push(/\.pdf$/.test(r.image)?"[מצורף PDF]":"[מצורף צילום מסך]");
     for(const m of r.replies||[]) lines.push(`  ↳ ${m.from==="team"?"הצוות":"המשתמש"}: ${m.text}`);
     return lines.join("\n");
   }).join("\n\n");
@@ -8612,6 +8627,7 @@ const feedbackDrafts={};   // an answer being written survives the inbox's redra
 // pressing it opens it whole in a new tab
 const feedbackImages={};
 function feedbackImage(r){
+  if(/\.pdf$/.test(r.image)) return feedbackPdf(r);
   const link=mark("fb-image","","a"), img=document.createElement("img"); img.alt="צילום המסך שצורף למשוב"; link.target="_blank"; link.rel="noopener";
   link.append(mark("meta","טוען את צילום המסך…","small"));
   const show=url=>{ img.src=link.href=url; link.replaceChildren(img); };
@@ -8619,6 +8635,20 @@ function feedbackImage(r){
   else api(`/api/feedback/${r.id}/image`).then(async res=>{ if(!res.ok) throw 0; feedbackImages[r.id]=URL.createObjectURL(await res.blob()); show(feedbackImages[r.id]); })
     .catch(()=>link.replaceChildren(mark("meta","צילום המסך אינו זמין","small")));
   return link;
+}
+// a note's PDF: a button that reads it with the manager's session and saves it (it is never shown inside the app)
+function feedbackPdf(r){
+  const b=mark("btn fb-pdf","📄 הורדת ה-PDF שצורף","button"); b.type="button";
+  b.onclick=async()=>{
+    b.disabled=true;
+    try{ const res=await api(`/api/feedback/${r.id}/image`); if(!res.ok) throw 0;
+      const url=URL.createObjectURL(await res.blob()), a=document.createElement("a");
+      a.href=url; a.download=`feedback-${r.id}.pdf`; document.body.append(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000); }
+    catch{ b.textContent="ה-PDF אינו זמין"; }
+    finally{ b.disabled=false; }
+  };
+  return b;
 }
 // the users' notes have a tab of their own in ניהול; its button counts the new ones
 function drawFeedbackTab(){

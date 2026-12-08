@@ -46,7 +46,10 @@ MIGRATE_FEEDBACK_IMAGE = ("alter table public.feedback add column if not exists 
 MAX_IMAGE = 2 * 1024 * 1024   # the page shrinks a screenshot to a JPEG of a few hundred KB; this is the ceiling
 IMAGE_TYPES = {"image/jpeg": ("jpg", (b"\xff\xd8\xff",)), "image/png": ("png", (b"\x89PNG\r\n\x1a\n",)),
                "image/webp": ("webp", (b"RIFF",))}
-IMAGE_NAME = re.compile(r"[0-9a-f]{32}\.(jpg|png|webp)")
+# a document may go with a note instead (a teacher's workbook pages, say): a PDF, kept as the screenshot is
+MAX_PDF = 10 * 1024 * 1024
+PDF_TYPE = {"application/pdf": ("pdf", (b"%PDF-",))}
+IMAGE_NAME = re.compile(r"[0-9a-f]{32}\.(jpg|png|webp|pdf)")
 
 
 class FeedbackError(ValueError):
@@ -78,22 +81,27 @@ def clean(body: object) -> dict:
 
 def screenshot(value: object) -> tuple[bytes, str, str] | None:
     """A note's screenshot from its data URL ("data:image/jpeg;base64,..."): (bytes, a new file name, media type), or
-    None when there is none. FeedbackError for anything that is not a JPEG, PNG or WebP image of at most MAX_IMAGE:
+    None when there is none. FeedbackError for anything that is not a JPEG, PNG or WebP image of at most MAX_IMAGE, or a
+    PDF of at most MAX_PDF:
     its first bytes must say what it is, whatever the URL claims."""
     if value in (None, ""):
         return None
-    m = re.fullmatch(r"data:(image/[a-z]+);base64,([A-Za-z0-9+/=\s]+)", str(value)) if isinstance(value, str) else None
-    if not m or m.group(1) not in IMAGE_TYPES:
-        raise FeedbackError("אפשר לצרף תמונה מסוג JPEG,‏ PNG או WebP")
-    if len(m.group(2)) > MAX_IMAGE * 4 // 3 + 8:
-        raise FeedbackError("התמונה גדולה מדי")
+    m = re.fullmatch(r"data:(image/[a-z]+|application/pdf);base64,([A-Za-z0-9+/=\s]+)", str(value)) if isinstance(value, str) else None
+    types = {**IMAGE_TYPES, **PDF_TYPE}
+    if not m or m.group(1) not in types:
+        raise FeedbackError("אפשר לצרף תמונה מסוג JPEG,‏ PNG או WebP, או קובץ PDF")
+    pdf = m.group(1) in PDF_TYPE
+    most = MAX_PDF if pdf else MAX_IMAGE
+    too_big, broken = ("הקובץ גדול מדי (עד 10MB)", "הקובץ אינו תקין") if pdf else ("התמונה גדולה מדי", "התמונה אינה תקינה")
+    if len(m.group(2)) > most * 4 // 3 + 8:
+        raise FeedbackError(too_big)
     try:
         data = base64.b64decode(m.group(2), validate=False)
     except (binascii.Error, ValueError):
-        raise FeedbackError("התמונה אינה תקינה") from None
-    ext, magic = IMAGE_TYPES[m.group(1)]
-    if not data or len(data) > MAX_IMAGE or not data.startswith(magic) or (ext == "webp" and data[8:12] != b"WEBP"):
-        raise FeedbackError("התמונה אינה תקינה" if data and len(data) <= MAX_IMAGE else "התמונה גדולה מדי")
+        raise FeedbackError(broken) from None
+    ext, magic = types[m.group(1)]
+    if not data or len(data) > most or not data.startswith(magic) or (ext == "webp" and data[8:12] != b"WEBP"):
+        raise FeedbackError(too_big if data and len(data) > most else broken)
     return data, f"{uuid.uuid4().hex}.{ext}", m.group(1)
 
 

@@ -1707,6 +1707,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
             out.append({"id": r.get("id"), "kind": k, "rating": r.get("rating"), "message": mask(r.get("message")),
                         "screen": r.get("screen") or "", "item": mask(r.get("item")), "version": r.get("version") or "",
                         "status": r.get("status"), "created_at": r.get("created_at"), "has_image": bool(r.get("image")),
+                        "attachment": ("pdf" if str(r.get("image")).endswith(".pdf") else "image") if r.get("image") else "",
                         "replies": [{"from": m.get("from"), "text": mask(m.get("text")), "at": m.get("at")}
                                     for m in r.get("replies") or [] if isinstance(m, dict)]})
             if len(out) >= limit:

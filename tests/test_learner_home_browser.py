@@ -1570,6 +1570,38 @@ def test_a_student_attaches_a_screenshot_and_the_feedback_tab_shows_it(site):
     seen = site("boss@x.com", SEE_SHOT)
     assert seen["count"] == "חדש אחד" and seen["shot"] == [1600, 800, True] and not seen["inFlags"]
 
+SEND_PDF = """
+await sleep(800);
+document.getElementById("feedbackBtn2")?.click(); if(!open("feedbackDlg")) document.getElementById("feedbackBtn").click();
+await until(()=>open("feedbackDlg"));
+const dt=new DataTransfer(); dt.items.add(new File(["%PDF-1.7\\n"+"0".repeat(100000)],"שלב ג.pdf",{type:"application/pdf"}));
+const input=document.getElementById("feedbackShot"); input.files=dt.files; input.dispatchEvent(new Event("change"));
+await until(()=>!document.getElementById("feedbackShotView").hidden,5000);
+out.label=document.getElementById("feedbackShotPdf").textContent; out.imgHidden=document.getElementById("feedbackShotImg").hidden;
+document.getElementById("feedbackText").value="המורה מבקש את שלב ג'"; document.getElementById("feedbackForm").requestSubmit();
+await until(()=>document.getElementById("feedbackNote").textContent.includes("נשלח"),20000);
+out.note=document.getElementById("feedbackNote").textContent;
+"""
+
+SEE_PDF = """
+await sleep(1200);
+document.getElementById("toManage").click(); await sleep(300);
+document.querySelector('#mModes [data-mode="feedback"]').click();
+await until(()=>document.querySelector("#mFeedback .fb-pdf"),6000);
+out.button=document.querySelector("#mFeedback .fb-pdf").textContent; out.img=!!document.querySelector("#mFeedback .fb-image");
+"""
+
+
+def test_a_teacher_attaches_a_pdf_and_the_feedback_tab_offers_it_to_download(site):
+    site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
+    sent = site("dana@x.com", SEND_PDF)
+    assert sent["label"] == "📄 שלב ג.pdf" and sent["imgHidden"] and sent["note"] == "תודה! המשוב נשלח 🙏"
+    (note,) = site.auth.notes
+    data, mime = site.auth.images[note["image"]]
+    assert note["image"].endswith(".pdf") and mime == "application/pdf" and data.startswith(b"%PDF-") and len(data) > 100_000
+    seen = site("boss@x.com", SEE_PDF)
+    assert seen["button"] == "📄 הורדת ה-PDF שצורף" and not seen["img"]
+
 TUTOR_USAGE_CARD = """
 await sleep(1200);
 document.getElementById("toManage").click(); await sleep(300);

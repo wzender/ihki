@@ -2020,8 +2020,12 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             data, mime = a.feedback_image(name)
         except AuthUnavailable as e:
             raise HTTPException(503, f"צילום המסך אינו זמין: {e}")
+        headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
+        if name.endswith(".pdf"):   # a document: downloaded, never shown in the app's own page
+            return Response(data, media_type="application/pdf", headers={
+                **headers, "Content-Disposition": f'attachment; filename="feedback-{feedback_id}.pdf"'})
         return Response(data, media_type=mime if mime.startswith("image/") else "application/octet-stream",
-                        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+                        headers=headers)
 
     @app.get("/api/feedback")
     def list_feedback(status: str = Query(""), a: SupabaseAuth = Depends(teacher_only)):

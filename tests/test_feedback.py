@@ -251,6 +251,30 @@ def test_a_note_keeps_its_screenshot_and_only_the_panel_reads_it():
         assert c.get(f"/api/feedback/{auth.rows[1]['id']}/image", headers=H("t")).status_code == 404
 
 
+PDF = b"%PDF-1.7\n" + b"0" * 64
+
+
+def test_a_note_can_bring_a_pdf_and_the_panel_downloads_it():
+    data, name, mime = feedback.screenshot(data_url(PDF, "application/pdf"))
+    assert data == PDF and mime == "application/pdf" and name.endswith(".pdf") and feedback.IMAGE_NAME.fullmatch(name)
+    for bad in (data_url(JPEG, "application/pdf"),                                # not a PDF inside
+                data_url(PDF + b"0" * feedback.MAX_PDF, "application/pdf"),      # over 10MB
+                data_url(PDF, "application/x-pdf")):
+        with pytest.raises(feedback.FeedbackError):
+            feedback.screenshot(bad)
+    big = PDF + b"0" * (feedback.MAX_IMAGE + 10)   # larger than a screenshot may be, as a document may
+    assert feedback.screenshot(data_url(big, "application/pdf"))[0] == big
+    auth = ShotAuth()
+    with TestClient(create_app(scorer_for(emissions(["w"])), auth=auth)) as c:
+        r = c.post("/api/feedback", json={"kind": "idea", "message": "שלב ג'", "image": data_url(PDF, "application/pdf")},
+                   headers=H("s"))
+        assert r.status_code == 200 and r.json() == {"ok": True, "image": True}
+        row = auth.rows[0]
+        got = c.get(f"/api/feedback/{row['id']}/image", headers=H("t"))
+        assert got.content == PDF and got.headers["content-type"] == "application/pdf"
+        assert got.headers["content-disposition"] == f'attachment; filename="feedback-{row["id"]}.pdf"'   # never shown in the app
+
+
 def test_before_the_image_column_exists_the_note_is_kept_without_it_and_the_panel_shows_the_sql():
     auth = ShotAuth(column=False)
     with TestClient(create_app(scorer_for(emissions(["w"])), auth=auth)) as c:
