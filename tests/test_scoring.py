@@ -2083,7 +2083,8 @@ def test_letters_cover_the_word_and_its_phonemes(p):
 
 
 def test_dad_is_written_with_a_rafe():
-    # ض is דֿ (a rafe above the ד, the vowel below); the old ד' is still read, a plain ד stays د
+    # ض is דֿ (a rafe above the ד, the vowel below); a word of the course written with the old ד' is still found,
+    # a plain ד stays د
     from app.texts import read_line
     import unicodedata
 
@@ -2091,10 +2092,20 @@ def test_dad_is_written_with_a_rafe():
 
     nfc = lambda t: unicodedata.normalize("NFC", t)
     assert nfc(word_to_hebrew("b eː dˤ a", "بيضة")) == nfc("בֵּידַֿה") and nfc(word_to_hebrew("b eː dˤ", "بيض")) == nfc("בֵּידֿ")
-    for tr in ("בֵּידַֿה", "בֵּידֿ", "בֵּיד'ַה"):
+    for tr in ("בֵּידַֿה", "בֵּידֿ"):
         assert read_line(tr)[0][0][2][0].split()[2] == "dˤ"
     assert read_line("בַּעַדֿ")[0][0][0] == read_line("בַּעַד'")[0][0][0] == "بعض"
     assert read_line("בֵּידַה")[0][0][2][0].split()[2] == "d"
+
+
+def test_a_geresh_on_dal_is_dhal_and_allahs_ending_is_ha():
+    # a word the course does not have, read by rule: ד' is ذ (דֿ is ض); a ה after a doubled ל is الله's ه
+    from app.texts import read_line
+    assert read_line("אֵלְכִּדֵ'בּ")[0][0][:3:2] == ("الكذب", ["i l k i d i b"])
+    assert read_line("כִּדְֿבּ")[0][0][0] == "كضب"
+    assert read_line("אֵלְחַמְדִלְלַّה")[0][0][:3:2] == ("الحمدلله", ["i l ħ a m d i l l a"])
+    assert read_line("רַמַאלְלַّה")[0][0][0] == "رمالله"
+    assert read_line("מַדְרַסֵה")[0][0][0] == "مدرسة" and read_line("פִדַֿّה")[0][0][0] == "فضّة"
 
 
 def test_result_scores_each_letter():

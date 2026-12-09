@@ -1,7 +1,7 @@
 """Texts the teacher adds in the panel: a story or a dialogue, practised line by line like the course's conversation.
 
 The teacher gives each line twice: in Hebrew, and in Arabic written in Hebrew letters, as the course writes it
-(pointed, geresh for the sounds Hebrew lacks and דֿ for ض, ّ for doubling: כִּיף חַאלַכּ). The scorer needs the line's phonemes
+(pointed, geresh for the sounds Hebrew lacks (ד' is ذ) and דֿ for ض, ّ for doubling: כִּיף חַאלַכּ). The scorer needs the line's phonemes
 and the answer's voice needs it in Arabic letters, so each word is read here:
   a word of the course (LEX in workbook.py), found by its transliteration, gets the course's own Arabic spelling and
   accepted pronunciations. Dagesh, shva and the final letters' forms are not compared, and a word written without
@@ -18,7 +18,7 @@ from .workbook import LEX, _variants
 SHVA, DAGESH, SHADDA = "\u05b0", "\u05bc", "\u0651"
 MARKS = re.compile("[\u05b0-\u05bc\u05c1\u05c2\u05c7\u0651]")
 GERESH = "'\u05f3\u2019\u2018`\u00b4"
-RAFE = "\u05bf"   # דֿ: the course writes ض with a rafe above, the old ד' is still read
+RAFE = "\u05bf"   # דֿ: the course writes ض with a rafe above; ד' (a geresh) is ذ
 FINALS = {"ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ"}
 VOWEL_OF = {"\u05b7": "a", "\u05b8": "a", "\u05b2": "a", "\u05b4": "i", "\u05bb": "u", "\u05b6": "e", "\u05b1": "e",
             "\u05b5": "E", "\u05b9": "o", "\u05ba": "o", "\u05b3": "o", "\u05c7": "o"}   # E: tsere, i alone and eː before י
@@ -27,10 +27,11 @@ CONS = {"א": ("ʔ", "ا"), "ב": ("b", "ب"), "ג": ("g", "ج"), "ד": ("d", "�
         "ז": ("z", "ز"), "ח": ("ħ", "ح"), "ט": ("tˤ", "ط"), "י": ("j", "ي"), "כ": ("k", "ك"), "ל": ("l", "ل"),
         "מ": ("m", "م"), "נ": ("n", "ن"), "ס": ("s", "س"), "ע": ("ʕ", "ع"), "פ": ("f", "ف"), "צ": ("sˤ", "ص"),
         "ק": ("ʔ", "ق"), "ר": ("r", "ر"), "ש": ("ʃ", "ش"), "ת": ("t", "ت")}
-GERESHED = {"ג": ("dʒ", "ج"), "ח": ("x", "خ"), "ע": ("ɣ", "غ"), "ד": ("dˤ", "ض"), "ט": ("ðˤ", "ظ"), "ת": ("t", "ث"),
+GERESHED = {"ג": ("dʒ", "ج"), "ח": ("x", "خ"), "ע": ("ɣ", "غ"), "ד": ("d", "ذ"), "ט": ("ðˤ", "ظ"), "ת": ("t", "ث"),
             "ז": ("dʒ", "ج"), "צ": ("sˤ", "ص")}
 PUNCT_AR = {"?": "؟", ",": "،", ";": "؛"}
-Cluster = tuple[str, bool, str]   # a letter, whether it has a geresh, its points
+DAD = ("dˤ", "ض")   # דֿ
+Cluster = tuple[str, str, str]   # a letter, its mark above ("" none, "'" a geresh, RAFE), its points
 
 
 def _clusters(word: str) -> list[Cluster]:
@@ -38,9 +39,11 @@ def _clusters(word: str) -> list[Cluster]:
     out: list[list] = []
     for ch in re.sub(r"\([^)]*\)", "", word):
         if "א" <= ch <= "ת":
-            out.append([FINALS.get(ch, ch), False, ""])
-        elif out and (ch in GERESH or ch == RAFE and out[-1][0] == "ד"):
-            out[-1][1] = True
+            out.append([FINALS.get(ch, ch), "", ""])
+        elif out and ch in GERESH:
+            out[-1][1] = "'"
+        elif out and ch == RAFE and out[-1][0] == "ד":
+            out[-1][1] = RAFE
         elif out and MARKS.fullmatch(ch):
             out[-1][2] += ch
     return [(l, g, m) for l, g, m in out]
@@ -54,7 +57,7 @@ def _key(cl: list[Cluster], points: bool = True) -> str:
         if k == 0 and letter == "א" and "\u05b4" in keep:
             keep = keep - {"\u05b4"} | {"\u05b5"}
         return "".join(sorted(keep))
-    return "".join(l + "'" * g + (marks(k, l, m) if points else "") for k, (l, g, m) in enumerate(cl))
+    return "".join(l + "'" * bool(g) + (marks(k, l, m) if points else "") for k, (l, g, m) in enumerate(cl))
 
 
 def _lexicon() -> tuple[dict, dict]:
@@ -94,6 +97,8 @@ def _guess(cl: list[Cluster], silent_l: bool = False) -> tuple[str, list[str]]:
         letter, geresh, marks = cl[i]
         last, vowel = i == n - 1, next((VOWEL_OF[m] for m in marks if m in VOWEL_OF), None)
         double = SHADDA in marks
+        if double and i > start and cl[i - 1][0] == letter and bare(cl[i - 1]):
+            double = False   # לְלַّ: the doubling is the two letters already written
         i += 1
         if bare((letter, geresh, marks)) and i - 1 > start:   # a letter that only lengthens the vowel before it
             long = None
@@ -108,7 +113,8 @@ def _guess(cl: list[Cluster], silent_l: bool = False) -> tuple[str, list[str]]:
             elif letter == "ו" and not prev and (DAGESH in marks or not pointed and not last):
                 long, ar = ("u" if last else "uː"), ar + "و"
             elif letter == "ה" and last and (prev in ("a", "e", "E") or not pointed):   # the feminine ending
-                ar += "ة"
+                # but الله's ه: a ה after a doubled ל (אַללַّה, אֵלְחַמְדִלְלַّה, רַמַאלְלַّה)
+                ar += "ه" if i >= 2 and cl[i - 2][0] == "ל" and SHADDA in cl[i - 2][2] else "ة"
                 if not prev:
                     phs.append("a")
                 elif prev == "E":
@@ -126,7 +132,8 @@ def _guess(cl: list[Cluster], silent_l: bool = False) -> tuple[str, list[str]]:
             phs.append("o" if last else "oː")
             ar, prev = ar + "و", None
             continue
-        ph, ar_letter = (GERESHED if geresh and letter in GERESHED else CONS)[letter]
+        ph, ar_letter = (DAD if geresh == RAFE else GERESHED[letter] if geresh and letter in GERESHED
+                         else CONS[letter])
         if letter == "א" and i - 1 == start and vowel in ("i", "a", "E") and i < n and (
                 cl[i][0] == "ל" and bare(cl[i]) and i + 1 < n or silent_l):   # the article: אִלְ, or אִ(ל) before a doubled letter
             phs.append("i")
