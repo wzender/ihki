@@ -45,6 +45,20 @@ CREATE_COURSE_TABLES = (
     "notify pgrst, 'reload schema';")
 
 
+# how many learners practised each item a version changes or deletes, counted in the database (one request, the items
+# in its body): a version that rewrites a level names hundreds, which read as rows timed out
+MIGRATE_ITEM_LEARNERS = (
+    "create index if not exists attempts_cat_phrase_user_idx on public.attempts (cat, phrase, user_id); "
+    "create or replace function public.item_learners(p_items jsonb) "
+    "returns table (cat text, phrase text, learners bigint) language sql stable security definer "
+    "set search_path = public as $$ "
+    "select a.cat, a.phrase, count(distinct a.user_id) from public.attempts a "
+    "join jsonb_to_recordset(p_items) as w(cat text, phrase text) on a.cat = w.cat and a.phrase = w.phrase "
+    "where a.user_id is not null group by a.cat, a.phrase $$; "
+    "revoke execute on function public.item_learners(jsonb) from public, anon, authenticated; "
+    "notify pgrst, 'reload schema';")
+
+
 def cache_path() -> Path:
     """COURSE_CACHE, else the Space's persistent storage (/data) when it is mounted, else the user's cache folder."""
     named = os.environ.get("COURSE_CACHE", "").strip()
@@ -217,7 +231,14 @@ class CourseStore:
     def with_learners(self, out: dict) -> dict:
         """A diff with, on each item it changes or deletes, how many learners practised it (one grouped count)."""
         pairs = [(i["cat"], i["key"]) for i in out["items_changed"] + out["items_deleted"]]
-        counts = self.auth.learners_per_item(pairs) if pairs and hasattr(self.auth, "learners_per_item") else {}
+        try:
+            counts = self.auth.learners_per_item(pairs) if pairs and hasattr(self.auth, "learners_per_item") else {}
+        except AuthUnavailable as e:
+            if not getattr(self.auth, "item_learners_missing", False):
+                raise
+            raise course.CourseError(   # the rows were too many to read: the database should count them
+                f"ספירת הלומדים לכל פריט נכשלה ({e}). כדי שהמסד יספור אותם בעצמו, מפתח/ת צריך/ה להריץ פעם אחת "
+                f"ב-SQL Editor של Supabase: {MIGRATE_ITEM_LEARNERS}") from e
         for i in out["items_changed"] + out["items_deleted"]:
             i["learners"] = counts.get((i["cat"], i["key"]), 0)
         return out

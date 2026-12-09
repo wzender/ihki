@@ -1836,25 +1836,50 @@ class SupabaseAuth:
         rows = self._admin(f"/rest/v1/course_versions?{query}", "PATCH", {"document": document, "updated_at": now})
         return rows[0]["updated_at"] if rows else None
 
+    item_learners_missing = False   # the database has no item_learners function yet: course_store.MIGRATE_ITEM_LEARNERS
+
     def learners_per_item(self, items: list[tuple[str, str]]) -> dict[tuple[str, str], int]:
-        """How many learners have attempts on each (topic, key): counts only, read in one filtered pass."""
-        def quoted(values):
-            return "(" + ",".join('"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"' for v in values) + ")"
+        """How many learners have attempts on each (topic, key): counts only. Counted in the database by
+        item_learners (the items in the request's body, one grouped count); where it does not exist yet, from the
+        attempts' rows, read in batches side by side."""
         wanted = set(items)
         if not wanted:
             return {}
-        seen: dict[tuple[str, str], set] = {}
-        for cats, keys in self._item_batches(wanted, quoted):
+        try:
+            rows = self._admin("/rest/v1/rpc/item_learners", "POST",
+                               {"p_items": [{"cat": c, "phrase": k} for c, k in sorted(wanted)]}) or []
+        except AuthUnavailable as e:
+            if "item_learners" not in str(e) and "PGRST202" not in str(e):
+                raise
+            log.warning("no item_learners function; counting learners from the attempts: %s", e)
+            self.item_learners_missing = True
+            return self._learners_per_item_rows(wanted)
+        self.item_learners_missing = False
+        counts = {(r.get("cat"), r.get("phrase")): int(r.get("learners") or 0) for r in rows}
+        return {pair: counts.get(pair, 0) for pair in wanted}
+
+    def _learners_per_item_rows(self, wanted: set) -> dict[tuple[str, str], int]:
+        def quoted(values):
+            return "(" + ",".join('"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"' for v in values) + ")"
+
+        def read(batch_filters):
+            cats, keys = batch_filters
+            found = []
             for offset in range(0, 1_000_000, PAGE):
                 query = urllib.parse.urlencode({"select": "cat,phrase,user_id", "cat": f"in.{quoted(cats)}",
                                                 "phrase": f"in.{quoted(keys)}", "limit": PAGE, "offset": offset})
                 batch = self._admin(f"/rest/v1/attempts?{query}") or []
-                for r in batch:
+                found += batch
+                if len(batch) < PAGE:
+                    break
+            return found
+        seen: dict[tuple[str, str], set] = {}
+        with ThreadPoolExecutor(6) as pool:
+            for found in pool.map(read, self._item_batches(wanted, quoted)):
+                for r in found:
                     pair = (r.get("cat"), r.get("phrase"))
                     if pair in wanted and r.get("user_id"):
                         seen.setdefault(pair, set()).add(r["user_id"])
-                if len(batch) < PAGE:
-                    break
         return {pair: len(seen.get(pair, ())) for pair in wanted}
 
     ITEM_QUERY_BUDGET = 6000   # characters of a query's filters: Cloudflare refuses a longer address (414)

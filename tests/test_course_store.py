@@ -221,7 +221,46 @@ def test_learner_counts_for_a_large_version_are_read_in_short_requests():
         listed = lambda f: {v.strip('"') for v in query[f][0][4:-1].split('","')}
         cats, keys = listed("cat"), listed("phrase")
         return [r for r in rows if r["cat"] in cats and r["phrase"] in keys] if query["offset"] == ["0"] else []
-    auth._admin = admin
+    def admin_without_function(path, method="GET", body=None, **_):
+        if "rpc/item_learners" in path:
+            raise AuthUnavailable("supabase answered 404: PGRST202 Could not find the function public.item_learners")
+        return admin(path, method, body)
+    auth._admin = admin_without_function
     counts = auth.learners_per_item(list(wanted))
-    assert len(asked) > 1 and max(len(p) for p in asked) < 8000
+    assert len(asked) > 1 and max(len(p) for p in asked) < 8000 and auth.item_learners_missing
     assert sum(counts.values()) == 80 and set(counts) == wanted
+
+
+def test_learner_counts_are_one_request_to_the_database_function():
+    from app.auth import SupabaseAuth
+    from app.course_store import MIGRATE_ITEM_LEARNERS
+    auth = SupabaseAuth.__new__(SupabaseAuth)
+    sent = []
+
+    def admin(path, method="GET", body=None, **_):
+        sent.append((path, method, body))
+        return [{"cat": "l5.1-say", "phrase": "שלום", "learners": 3}]
+    auth._admin = admin
+    counts = auth.learners_per_item([("l5.1-say", "שלום"), ("l5.1-say", "תודה")])
+    assert counts == {("l5.1-say", "שלום"): 3, ("l5.1-say", "תודה"): 0}
+    assert sent == [("/rest/v1/rpc/item_learners", "POST",
+                     {"p_items": [{"cat": "l5.1-say", "phrase": "שלום"}, {"cat": "l5.1-say", "phrase": "תודה"}]})]
+    assert not auth.item_learners_missing
+    assert "count(distinct a.user_id)" in MIGRATE_ITEM_LEARNERS and "attempts (cat, phrase, user_id)" in MIGRATE_ITEM_LEARNERS
+
+
+def test_a_count_that_times_out_without_the_function_asks_for_the_sql():
+    from app import course
+    from app.course_store import CourseStore, MIGRATE_ITEM_LEARNERS
+
+    class Slow:
+        item_learners_missing = False
+        def learners_per_item(self, pairs):
+            self.item_learners_missing = True
+            raise AuthUnavailable("upstream request timed out")
+    store = CourseStore.__new__(CourseStore)
+    store.auth = Slow()
+    diff = {"items_changed": [{"cat": "l5.1-say", "key": "שלום"}], "items_deleted": []}
+    with pytest.raises(course.CourseError) as refused:
+        store.with_learners(diff)
+    assert MIGRATE_ITEM_LEARNERS in str(refused.value)

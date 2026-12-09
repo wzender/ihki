@@ -278,7 +278,10 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
             return {"ok": True, "approval_id": approval_id, "number": row["number"], "status": row["status"],
                     "replaces": plan["published"], "summary": _summary(effect), "effect": effect,
                     "words_read_by_rule": sum(len(v) for v in guessed.values()),
-                    "affected_classes": affected, "expires_in_seconds": ttl, "published": False}
+                    "affected_classes": affected, "expires_in_seconds": ttl, "published": False,
+                    # counted from the attempts' rows, which is slow: the SQL that lets the database count them
+                    **({"setup": course_store.MIGRATE_ITEM_LEARNERS}
+                       if getattr(store.auth, "item_learners_missing", False) else {})}
         answer = await guarded(run)
         audit("prepare_course_publish", current, "prepared" if answer.get("ok") else "refused")
         return answer
