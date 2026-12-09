@@ -294,7 +294,8 @@ def outline(doc: dict, level: int | None = None) -> list[dict]:
              "label": label(lesson["n"]), "display": shown[lesson["n"]][0],
              "topics": [{"id": course.cat_of(lv["level"], lesson["n"], t["tid"]), "tid": t["tid"],
                          "name": t["name"], "kind": t["kind"], "generated": "generator" in t,
-                         "size": len(t.get("items") or t.get("ids") or {})} for t in lesson["topics"]]}
+                         "size": len(t.get("items") or t.get("ids") or {}),
+                         **({"story": t["story"]} if "story" in t else {})} for t in lesson["topics"]]}
             for lesson in lv.get("lessons") or []],
             # the level's lessons not written yet, as learners see them (coming soon)
             "planned": [{"id": course.workbook.lesson_id(lv["level"], n), "n": n, "label": label(n), "display": d}

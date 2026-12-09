@@ -13,7 +13,8 @@ is not touched. Operations (`op["op"]`), each naming the topic by its id (`cat`,
                                                            key, the rest are new, the unmatched existing ones go
   set_generator {cat, args}                                 a conjugation table's word list; forms that stay keep ids
   add_topic {level, n, tid, name, kind, ordered?, at?, write?, unit?, task?, story?}
-  update_topic {cat, name?, ordered?, unit?, task?, write?}
+                                                           story {"voices": [...]} marks it a story on the path
+  update_topic {cat, name?, ordered?, unit?, task?, write?, story?}   story null takes the mark off
   delete_topic {cat}
   move_topic {cat, to}                                      within its lesson
   add_lesson {level, n}                                     a planned lesson of the level gets written (empty)
@@ -40,6 +41,23 @@ from .course import CourseError
 
 EDITABLE_ITEM = ("he", "ar", "tr", "he_say")
 TOPIC_FIELDS = ("name", "ordered", "unit", "task", "write", "story", "dialogue")
+
+
+MAX_VOICES = 4
+
+
+def _story(value) -> dict:
+    """A topic's story mark as the course keeps it, {"voices": [names]} ([] for a story told by one voice, or two
+    names for a dialogue's speakers in turn); CourseError for anything else."""
+    if value is True:
+        value = {}
+    if not isinstance(value, dict) or set(value) - {"voices"}:
+        raise CourseError('story הוא אובייקט כמו {"voices": []}')
+    voices = value.get("voices") or []
+    if not isinstance(voices, list) or len(voices) > MAX_VOICES \
+            or any(not isinstance(v, str) or not v.strip() for v in voices):
+        raise CourseError(f"story.voices היא רשימה של עד {MAX_VOICES} שמות קולות")
+    return {"voices": [v.strip() for v in voices]}
 
 
 def _lesson(doc: dict, level: int, n: int) -> dict:
@@ -177,7 +195,9 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
             raise CourseError(f"מזהה הנושא {tid!r} חסר או קיים כבר בשיעור")
         topic = {"tid": tid, "name": str(op.get("name") or "").strip(), "kind": op.get("kind"),
                  "ordered": bool(op.get("ordered", True)),
-                 **{k: op[k] for k in ("write", "unit", "task", "story", "dialogue") if op.get(k)}}
+                 **{k: op[k] for k in ("write", "unit", "task", "dialogue") if op.get(k)}}
+        if op.get("story") is not None:
+            topic["story"] = _story(op["story"])
         if topic["kind"] not in course.NO_ITEMS:
             topic["items"] = []
         at = op.get("at")
@@ -185,8 +205,13 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
         cat = course.cat_of(int(op["level"]), int(op["n"]), tid)
     elif kind == "update_topic":
         _, topic = _find_topic(new, cat)
+        if "story" in op:   # an object marks it a story ({} too: one voice), null takes the mark off
+            if op["story"] is None or op["story"] is False:
+                topic.pop("story", None)
+            else:
+                topic["story"] = _story(op["story"])
         for k in TOPIC_FIELDS:
-            if k in op:
+            if k in op and k != "story":
                 if op[k] in (None, "", {}):
                     topic.pop(k, None)
                 else:
@@ -410,6 +435,17 @@ def diff(old: dict, new: dict) -> dict:
     lesson_names = [f"{l['id']}: {was_name[l['id']]} → {l['name']}" if was_name[l["id"]] != l["name"]
                     else f"{l['id']}: {l['name']} (ללא שינוי)"
                     for l in b.lessons if l["level"] in touched and l["id"] in was_name]
+    # a topic's own fields (a story mark, a unit, a task...): what each was and is
+    def topics(doc):
+        return {course.cat_of(lv["level"], lesson["n"], t["tid"]): t
+                for lv in doc["levels"] for lesson in lv.get("lessons") or [] for t in lesson["topics"]}
+    old_t, new_t = topics(old), topics(new)
+    topics_changed = []
+    for c in sorted(old_t.keys() & new_t.keys()):
+        fields = {k: {"from": old_t[c].get(k), "to": new_t[c].get(k)}
+                  for k in TOPIC_FIELDS if k != "name" and old_t[c].get(k) != new_t[c].get(k)}
+        if fields:
+            topics_changed.append({"id": c, "name": new_t[c]["name"], "fields": fields})
     return {
         "levels_added": [{"id": i, "name": new_lv[i]["name"], "lessons": planned(b, i)} for i in new_lv.keys() - old_lv.keys()],
         "levels_deleted": [{"id": i, "name": old_lv[i]["name"]} for i in old_lv.keys() - new_lv.keys()],
@@ -428,6 +464,7 @@ def diff(old: dict, new: dict) -> dict:
         "topics_deleted": [{"id": c, "name": old_cats[c]["name"]} for c in old_cats.keys() - new_cats.keys()],
         "topics_renamed": [{"id": c, "from": old_cats[c]["name"], "to": new_cats[c]["name"]}
                            for c in old_cats.keys() & new_cats.keys() if old_cats[c]["name"] != new_cats[c]["name"]],
+        "topics_changed": topics_changed,
         "topics_moved": sorted(c for c in old_cats.keys() & new_cats.keys()
                                if old_cats[c]["lesson"] == new_cats[c]["lesson"]
                                and _rank(old_order, c, old_cats) != _rank(new_order, c, new_cats)),

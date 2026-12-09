@@ -192,3 +192,32 @@ def test_a_slash_in_an_items_hebrew_letters_is_kept(mcp):
     prepared = call("prepare_course_change", operation="add_items",
                     change={"cat": "l1-say", "items": [{"he": "הראשון / הראשונה", "tr": "אֵלְאַוַّל / אֵלְאוּלַא"}]})
     assert prepared["ok"] and prepared["items_after"][-1]["tr"] == "אֵלְאַוַّל / אֵלְאוּלַא"
+
+
+def test_a_topic_is_marked_a_story_and_unmarked_with_its_preview(mcp):
+    auth, store, call = mcp
+    from app import course
+    kept = call("get_course_topic", cat="l2.1-story")["topic"]
+    assert kept["story"] == {"voices": []}   # the level-2 stories carry it
+    marked = call("prepare_course_change", operation="update_topic", change={"cat": "l1-say", "story": {"voices": []}})
+    assert marked["ok"] and marked["summary"]["topics_changed"] == 1
+    assert marked["effect"]["topics_changed"] == [{"id": "l1-say", "name": topic(auth.rows[1]["document"], "l1-say")["name"],
+                                                   "fields": {"story": {"from": None, "to": {"voices": []}}}}]
+    assert call("publish_course_change", approval_id=marked["approval_id"])["ok"]
+    assert call("get_course_topic", cat="l1-say")["topic"]["story"] == {"voices": []}
+    say = next(t for t in call("get_course_outline", level=1)["levels"][0]["lessons"][0]["topics"] if t["id"] == "l1-say")
+    assert say["story"] == {"voices": []}
+    draft = store.working()[0]
+    assert next(c for c in course.compile_course(draft).categories if c["id"] == "l1-say")["story"] is True   # the path's mark
+    unmarked = call("prepare_course_change", operation="update_topic", change={"cat": "l1-say", "story": None})
+    assert unmarked["effect"]["topics_changed"][0]["fields"] == {"story": {"from": {"voices": []}, "to": None}}
+    assert call("publish_course_change", approval_id=unmarked["approval_id"])["ok"]
+    assert "story" not in call("get_course_topic", cat="l1-say")["topic"]
+    added = call("prepare_course_change", operation="add_topic",
+                 change={"level": 1, "n": 1, "tid": "tale", "name": "סיפור", "kind": "say", "story": {"voices": ["אמיר", "ראאף"]}})
+    assert added["ok"] and added["effect"]["topics_added"][0]["id"] == "l1-tale"
+    assert call("publish_course_change", approval_id=added["approval_id"])["ok"]
+    assert call("get_course_topic", cat="l1-tale")["topic"]["story"] == {"voices": ["אמיר", "ראאף"]}
+    for bad in ({"voices": "אמיר"}, {"voice": []}, "כן", {"voices": [""]}):
+        refused = call("prepare_course_change", operation="update_topic", change={"cat": "l1-say", "story": bad})
+        assert refused["ok"] is False and "story" in refused["error"]
