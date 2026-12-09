@@ -204,3 +204,24 @@ def test_the_backup_brings_back_every_version_with_one_published(monkeypatch):
     assert ("POST", "/rest/v1/rpc/publish_course_version", {"p_number": 2, "p_by": "restore"}) in calls
     assert any(c[1] == "/rest/v1/course_lexicon?on_conflict=word" for c in calls)
     assert a.restore_rows({"classes": []}) == {}   # a backup made before the course tables still restores
+
+
+def test_learner_counts_for_a_large_version_are_read_in_short_requests():
+    # a version that rewrites a level: hundreds of Hebrew keys, which in one address Cloudflare refuses (414)
+    import urllib.parse
+    from app.auth import SupabaseAuth
+    auth = SupabaseAuth.__new__(SupabaseAuth)
+    wanted = {(f"l5.{n}-say", f"משפט ארוך למדי מספר {k} בשיעור {n}") for n in range(1, 11) for k in range(60)}
+    rows = [{"cat": c, "phrase": k, "user_id": u} for c, k in sorted(wanted)[:40] for u in ("a", "b")]
+    asked = []
+
+    def admin(path, method="GET", body=None, **_):
+        asked.append(path)
+        query = urllib.parse.parse_qs(path.split("?", 1)[1])
+        listed = lambda f: {v.strip('"') for v in query[f][0][4:-1].split('","')}
+        cats, keys = listed("cat"), listed("phrase")
+        return [r for r in rows if r["cat"] in cats and r["phrase"] in keys] if query["offset"] == ["0"] else []
+    auth._admin = admin
+    counts = auth.learners_per_item(list(wanted))
+    assert len(asked) > 1 and max(len(p) for p in asked) < 8000
+    assert sum(counts.values()) == 80 and set(counts) == wanted

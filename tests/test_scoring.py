@@ -2108,6 +2108,21 @@ def test_a_geresh_on_dal_is_dhal_and_allahs_ending_is_ha():
     assert read_line("מַדְרַסֵה")[0][0][0] == "مدرسة" and read_line("פִדַֿّה")[0][0][0] == "فضّة"
 
 
+def test_a_word_on_the_silent_article_keeps_it_in_arabic_letters():
+    from app.texts import read_line
+    said = lambda tr: read_line(tr)[0][0][:3:2]
+    assert said("בִּ(אל)שַّארֵע") == ("بالشّارع", ["b i ʃ ʃ aː r i ʕ"])
+    assert said("לַ(אל)שֻّרְטַה") == ("للشّرطة", ["l a ʃ ʃ u r tˤ a"])   # ل on ال: لل
+    assert said("עַ-(אל)נַّבְּעַה") == ("على النّبعة", ["ʕ a n n a b ʕ a"])   # עַ- is على
+    assert said("וּ(אל)שַّמְס") == ("والشّمس", ["u ʃ ʃ a m s"])
+    assert said("אֵ(ל)שַّארֵע") == ("الشّارع", ["i ʃ ʃ aː r i ʕ"])   # the article alone, as before
+
+
+def test_pe_without_a_dagesh_is_fa():
+    from app.texts import read_line
+    assert read_line("פִינַא")[0][0][0] == "فينا" and read_line("פִּינַא")[0][0][0] == "بينا"
+
+
 def test_result_scores_each_letter():
     # ħ said as χ: of الحمام, the ח is the weak letter and the rest are fine
     s = scorer_for(emissions(["w", "eː", "n", "i", "l", "χ", "a", "m", "aː", "m"]))

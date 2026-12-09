@@ -50,10 +50,11 @@ def _clusters(word: str) -> list[Cluster]:
 
 
 def _key(cl: list[Cluster], points: bool = True) -> str:
-    """What two spellings of one word share: the letters and their vowels, without dagesh (but the vav's) and shva.
+    """What two spellings of one word share: the letters and their vowels, without dagesh (but the vav's and the
+    pe's: פִּינַא بينا is not פִינַא فينا) and shva.
     The article's vowel is one, hiriq or tsere."""
     def marks(k: int, letter: str, m: str) -> str:
-        keep = {"\u05b7" if c == "\u05b8" else c for c in m if c != SHVA and (c != DAGESH or letter == "ו")}
+        keep = {"\u05b7" if c == "\u05b8" else c for c in m if c != SHVA and (c != DAGESH or letter in "ופ")}   # פּ p, פ f
         if k == 0 and letter == "א" and "\u05b4" in keep:
             keep = keep - {"\u05b4"} | {"\u05b5"}
         return "".join(sorted(keep))
@@ -160,6 +161,13 @@ def _word(token: str) -> tuple[str, list[str], bool] | None:
         return None
     tail = "".join(PUNCT_AR.get(c, c) for c in re.search(r"[?!.,;:]*$", token)[0])
     pointed = any(m in VOWEL_OF for _, _, marks in cl for m in marks)
+    core = token[:len(token) - len(re.search(r"[?!.,;:]*$", token)[0])]
+    joined = re.fullmatch(r"([^()\-]+?)(-?)\(\u05d0?\u05dc\)(.+)", core)
+    if joined and _clusters(joined[1]) and _clusters(joined[3]) and _clusters(joined[1])[-1][0] != "א":
+        # a word on the silent article after a letter of its own (not the article's alef, אֵ(ל)…): בִּ(אל)שַّארֵע
+        word = _on_article(_clusters(joined[1]), bool(joined[2]), joined[3], tail)
+        if word:
+            return word
     for cut, pre_ar, pre_ipa in ((0, "", ""), (1, "و", "u ")):   # the word itself, then "and" written on it
         if cut and not (len(cl) > 1 and cl[0][0] == "ו" and not cl[0][1] and not any(m in VOWEL_OF for m in cl[0][2])):
             break
@@ -185,6 +193,23 @@ def _word(token: str) -> tuple[str, list[str], bool] | None:
             return ar + "ه" + tail, said, known
     ar, ipas = _guess(cl, "(ל)" in token)
     return (ar + tail, ipas, False) if ipas[0] else None
+
+
+def _on_article(pre: list[Cluster], hyphen: bool, rest: str, tail: str) -> tuple[str, list[str], bool] | None:
+    """A word written on the article, which is not heard (its letters in brackets): בִּ(אל)שַّארֵע بالشّارع, לַ(אל)שֻّרְטַה
+    للشّرطة (ل on ال drops the alef), עַ-(אל)נַّבְּעַה على النّبعة (עַ- is على)."""
+    word = _word("\u05d0\u05b5(\u05dc)" + rest)   # the word with its article, אֵ(ל)…: "ال…", read "i …"
+    if word is None or not word[0].startswith("ال"):
+        return None
+    ar, ipas, known = word
+    ar = ar[len("ال"):]
+    ipas = [ipa[2:] if ipa.startswith("i ") else ipa for ipa in ipas]
+    if pre[0][0] == "ע" and len(pre) == 1 and hyphen:   # עַ-: على, said ʕa
+        return "على ال" + ar + tail, ["ʕ a " + ipa for ipa in ipas], known
+    pre_ar, pre_ipas = ("و", ["u"]) if len(pre) == 1 and pre[0][0] == "ו" else _guess(pre)   # וּ: "and", said u
+    if pre[-1][0] == "ל":   # لِ on ال: لل
+        return pre_ar + "ل" + ar + tail, [f"{pre_ipas[0]} {ipa}" for ipa in ipas], known
+    return pre_ar + "ال" + ar + tail, [f"{pre_ipas[0]} {ipa}" for ipa in ipas], known
 
 
 def read_line(tr: str) -> tuple[list[tuple[str, str, list[str]]], list[str]]:

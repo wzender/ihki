@@ -1844,18 +1844,43 @@ class SupabaseAuth:
         if not wanted:
             return {}
         seen: dict[tuple[str, str], set] = {}
-        cats, keys = sorted({c for c, _ in wanted}), sorted({k for _, k in wanted})
-        for offset in range(0, 1_000_000, PAGE):
-            query = urllib.parse.urlencode({"select": "cat,phrase,user_id", "cat": f"in.{quoted(cats)}",
-                                            "phrase": f"in.{quoted(keys)}", "limit": PAGE, "offset": offset})
-            batch = self._admin(f"/rest/v1/attempts?{query}") or []
-            for r in batch:
-                pair = (r.get("cat"), r.get("phrase"))
-                if pair in wanted and r.get("user_id"):
-                    seen.setdefault(pair, set()).add(r["user_id"])
-            if len(batch) < PAGE:
-                break
+        for cats, keys in self._item_batches(wanted, quoted):
+            for offset in range(0, 1_000_000, PAGE):
+                query = urllib.parse.urlencode({"select": "cat,phrase,user_id", "cat": f"in.{quoted(cats)}",
+                                                "phrase": f"in.{quoted(keys)}", "limit": PAGE, "offset": offset})
+                batch = self._admin(f"/rest/v1/attempts?{query}") or []
+                for r in batch:
+                    pair = (r.get("cat"), r.get("phrase"))
+                    if pair in wanted and r.get("user_id"):
+                        seen.setdefault(pair, set()).add(r["user_id"])
+                if len(batch) < PAGE:
+                    break
         return {pair: len(seen.get(pair, ())) for pair in wanted}
+
+    ITEM_QUERY_BUDGET = 6000   # characters of a query's filters: Cloudflare refuses a longer address (414)
+
+    @classmethod
+    def _item_batches(cls, wanted: set, quoted) -> list[tuple[list[str], list[str]]]:
+        """(topics, keys) filters, each short enough for one address, that together cover every wanted pair: the
+        pairs by topic, a topic's keys split when they are many (a version that rewrites a level changes hundreds)."""
+        size = lambda values: len(urllib.parse.quote(quoted(values)))
+        by_cat: dict[str, list[str]] = {}
+        for cat, key in sorted(wanted):
+            by_cat.setdefault(cat, []).append(key)
+        out: list[tuple[list[str], list[str]]] = []
+        cats: list[str] = []
+        keys: list[str] = []
+        for cat, its in by_cat.items():
+            for key in its:
+                if keys and size(cats + ([cat] if cat not in cats else [])) + size(keys + [key]) > cls.ITEM_QUERY_BUDGET:
+                    out.append((cats, keys))
+                    cats, keys = [], []
+                if cat not in cats:
+                    cats.append(cat)
+                keys.append(key)
+        if keys:
+            out.append((cats, keys))
+        return out
 
     def course_lexicon(self) -> list[dict]:
         """The words teachers added to the course's dictionary."""
