@@ -226,6 +226,10 @@ def test_learner_counts_for_a_large_version_are_read_in_short_requests():
             raise AuthUnavailable("supabase answered 404: PGRST202 Could not find the function public.item_learners")
         return admin(path, method, body)
     auth._admin = admin_without_function
+    with pytest.raises(AuthUnavailable, match="item_learners"):   # 600: refused at once, the SQL is asked for
+        auth.learners_per_item(list(wanted))
+    assert asked == [] and auth.item_learners_missing
+    auth.ROW_COUNT_LIMIT = 1000
     counts = auth.learners_per_item(list(wanted))
     assert len(asked) > 1 and max(len(p) for p in asked) < 8000 and auth.item_learners_missing
     assert sum(counts.values()) == 80 and set(counts) == wanted

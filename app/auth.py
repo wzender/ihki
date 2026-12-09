@@ -1836,6 +1836,7 @@ class SupabaseAuth:
         rows = self._admin(f"/rest/v1/course_versions?{query}", "PATCH", {"document": document, "updated_at": now})
         return rows[0]["updated_at"] if rows else None
 
+    ROW_COUNT_LIMIT = 200   # items counted from the attempts' rows when the database cannot count them
     item_learners_missing = False   # the database has no item_learners function yet: course_store.MIGRATE_ITEM_LEARNERS
 
     def learners_per_item(self, items: list[tuple[str, str]]) -> dict[tuple[str, str], int]:
@@ -1853,6 +1854,8 @@ class SupabaseAuth:
                 raise
             log.warning("no item_learners function; counting learners from the attempts: %s", e)
             self.item_learners_missing = True
+            if len(wanted) > self.ROW_COUNT_LIMIT:   # too many to read as rows within a chat's time: ask for the SQL
+                raise AuthUnavailable(f"{len(wanted)} פריטים הם יותר מדי לספירה בלי הפונקציה item_learners") from e
             return self._learners_per_item_rows(wanted)
         self.item_learners_missing = False
         counts = {(r.get("cat"), r.get("phrase")): int(r.get("learners") or 0) for r in rows}
