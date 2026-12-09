@@ -29,6 +29,12 @@ is not touched. Operations (`op["op"]`), each naming the topic by its id (`cat`,
                                                            from `first`; an empty label numbers it again. Written or
                                                            planned; its id, and so its progress and classes, stay
   delete_level {level}                                      the last level, while none of its lessons is written
+  reorder_lessons {level, order: [ids], numbering?}         the order learners meet the level's written lessons
+                                                           (every one once; the planned ones stay after them). Ids,
+                                                           topics, items and keys stay, so progress, classes and
+                                                           homework. numbering "content" (the default: a lesson keeps
+                                                           its workbook number wherever it is) or "position"
+  move_lesson {level, lesson, to}                           one written lesson to place `to` (from 0) among them
 `diff(old, new)` compares two documents by their compiled phrases' ids and their topics' ids.
 """
 from __future__ import annotations
@@ -231,7 +237,47 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
         if any(lesson["n"] == n for lesson in lv["lessons"]):
             raise CourseError(f"שיעור {workbook.lesson_id(level, n)} כבר כתוב")
         lv["lessons"].append({"n": n, "topics": []})
-        lv["lessons"].sort(key=lambda lesson: lesson["n"])
+        if "order" in lv:   # a reordered level: the lesson written now comes after its other written lessons
+            lv["order"].append(n)
+        else:
+            lv["lessons"].sort(key=lambda lesson: lesson["n"])
+    elif kind in ("reorder_lessons", "move_lesson"):
+        lv = _level(new, op.get("level"))
+        written = [n for n in course.lesson_sequence(lv) if n in {lesson["n"] for lesson in lv["lessons"]}]
+        if kind == "move_lesson":
+            n = _lesson_n(lv, op.get("lesson", op.get("n")))
+            if n not in written:
+                raise CourseError(f"שיעור {workbook.lesson_id(lv['level'], n)} עוד לא נכתב")
+            written.remove(n)
+            written.insert(max(0, min(_count(op.get("to"), "המקום", 10_000) if op.get("to") else 0, len(written))), n)
+            order = written
+        else:
+            given = op.get("order")
+            if not isinstance(given, list) or not given:
+                raise CourseError("order היא רשימת השיעורים הכתובים של השלב בסדר החדש, למשל [\"2.1\", \"2.2\"]")
+            order = [_lesson_n(lv, item) for item in given]
+            ids = lambda ns: ", ".join(workbook.lesson_id(lv["level"], n) for n in ns)
+            missing = [n for n in written if n not in order]
+            extra = [n for n in order if n not in written]
+            twice = sorted({n for n in order if order.count(n) > 1})
+            if missing or extra or twice:
+                raise CourseError("order צריכה למנות כל שיעור כתוב של השלב פעם אחת בדיוק ("
+                                  + "; ".join(part for part in (missing and f"חסרים: {ids(missing)}",
+                                                                extra and f"לא שיעורים כתובים של השלב: {ids(extra)}",
+                                                                twice and f"פעמיים: {ids(twice)}") if part) + ")")
+        if order == sorted(order):
+            lv.pop("order", None)   # the workbook's own order again
+        else:
+            lv["order"] = order
+        lv["lessons"].sort(key=lambda lesson: order.index(lesson["n"]))
+        numbering = op.get("numbering")
+        if numbering is not None:
+            if numbering not in course.NUMBERINGS:
+                raise CourseError("numbering הוא \"content\" (המספר הולך עם התוכן, כמו בחוברת) או \"position\" (לפי המקום)")
+            if numbering == "content":
+                lv.pop("numbering", None)
+            else:
+                lv["numbering"] = numbering
     elif kind == "add_level":
         name, count = str(op.get("name") or "").strip(), _count(op.get("count"))
         if not name:
@@ -363,6 +409,16 @@ def match_items(existing: list[dict], incoming: list[dict]) -> dict[int, dict]:
     return pairs
 
 
+def _lesson_n(lv: dict, value) -> int:
+    """A lesson of the level, named by its id ("2.3") or its n (3)."""
+    text = str(value if value is not None else "").strip()
+    prefix = f"{lv['level']}."
+    n = text[len(prefix):] if text.startswith(prefix) else text
+    if not n.isdigit() or not 1 <= int(n) <= lv["count"]:
+        raise CourseError(f"{text or '(ריק)'} אינו שיעור של שלב {lv['level']} (שיעורים {prefix}1–{prefix}{lv['count']})")
+    return int(n)
+
+
 def _level(doc: dict, number) -> dict:
     lv = next((v for v in doc["levels"] if v["level"] == number or str(v["level"]) == str(number)), None)
     if lv is None:
@@ -435,6 +491,23 @@ def diff(old: dict, new: dict) -> dict:
     lesson_names = [f"{l['id']}: {was_name[l['id']]} → {l['name']}" if was_name[l["id"]] != l["name"]
                     else f"{l['id']}: {l['name']} (ללא שינוי)"
                     for l in b.lessons if l["level"] in touched and l["id"] in was_name]
+    # the order learners meet a level's lessons, where it changed: before and after, each lesson with its name
+    def sequences(compiled):
+        out: dict[str, list[dict]] = {}
+        for l in compiled.lessons:
+            out.setdefault(l["level"], []).append(l)
+        return out
+    old_seq, new_seq = sequences(a), sequences(b)
+    lesson_order = []
+    for lv_id in sorted(old_seq.keys() & new_seq.keys(), key=int):
+        before, after = [l["id"] for l in old_seq[lv_id]], [l["id"] for l in new_seq[lv_id]]
+        if [i for i in before if i in after] != [i for i in after if i in before]:
+            was = {l["id"]: l["name"] for l in old_seq[lv_id]}
+            lesson_order.append({"level": lv_id, "before": before, "after": after,
+                                 "lessons": [{"id": l["id"], "place_before": before.index(l["id"]) + 1 if l["id"] in before else None,
+                                              "place_after": k + 1, "display_before": was.get(l["id"]),
+                                              "display_after": l["name"], **({"soon": True} if l.get("soon") else {})}
+                                             for k, l in enumerate(new_seq[lv_id])]})
     # a topic's own fields (a story mark, a unit, a task...): what each was and is
     def topics(doc):
         return {course.cat_of(lv["level"], lesson["n"], t["tid"]): t
@@ -456,6 +529,7 @@ def diff(old: dict, new: dict) -> dict:
                            for i in sorted(old_lv.keys() & new_lv.keys())
                            if old_lv[i]["name"] != new_lv[i]["name"] or planned(a, i) != planned(b, i)
                            or old_first.get(i) != new_first.get(i)],
+        "lesson_order": lesson_order,
         "lessons_renamed": [{"id": l["id"], "from": was_name[l["id"]], "to": l["name"]} for l in renamed],
         "lesson_names": lesson_names,
         "lessons_written": sorted(written(b.lessons) - written(a.lessons)),

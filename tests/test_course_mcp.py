@@ -221,3 +221,70 @@ def test_a_topic_is_marked_a_story_and_unmarked_with_its_preview(mcp):
     for bad in ({"voices": "אמיר"}, {"voice": []}, "כן", {"voices": [""]}):
         refused = call("prepare_course_change", operation="update_topic", change={"cat": "l1-say", "story": bad})
         assert refused["ok"] is False and "story" in refused["error"]
+
+
+NEW_ORDER = ["2.1", "2.2", "2.5", "2.6", "2.7", "2.8", "2.9", "2.3", "2.4"]
+
+
+def test_a_levels_lessons_are_reordered_published_and_rolled_back_keeping_progress(mcp):
+    auth, store, call = mcp
+    from app import course, phrases
+    level_2 = lambda: [l["id"] for l in course.current().lessons if l["level"] == "2"]
+    names = lambda: {l["id"]: l["name"] for l in course.current().lessons if l["level"] == "2"}
+    items = lambda: {p["id"]: (p["cat"], p.get("key", p["he"])) for p in phrases.PHRASES}   # what an attempt records
+    before_items, before_names = items(), names()
+    # a sample student who practised the clock lesson (2.3), in a class that has reached 2.4
+    clock = next(p for p in phrases.PHRASES if p["cat"].startswith("l2.3-"))
+    auth.attempt_rows = [{"user_id": "dana", "cat": clock["cat"], "phrase": clock["key"]}]
+    auth.class_rows = [{"id": 7, "name": "שלב ב", "subject": "ערבית", "emails": ["dana@x.com", "eli@x.com"],
+                        "lessons": ["2.1", "2.2", "2.3", "2.4"], "homeworks": [{"topic": clock["cat"]}]}]
+
+    wrong = call("prepare_course_change", operation="reorder_lessons", change={"level": 2, "order": NEW_ORDER[:-1]})
+    assert wrong["ok"] is False and "חסרים: 2.4" in wrong["error"]
+    prepared = call("prepare_course_change", operation="reorder_lessons", change={"level": 2, "order": NEW_ORDER})
+    assert prepared["ok"] and prepared["summary"]["items_changed"] == prepared["summary"]["items_deleted"] == 0
+    order = prepared["effect"]["lesson_order"][0]
+    assert order["before"][:9] == [f"2.{n}" for n in range(1, 10)] and order["after"][:9] == NEW_ORDER
+    clock_row = next(l for l in order["lessons"] if l["id"] == "2.3")
+    assert (clock_row["place_before"], clock_row["place_after"]) == (3, 8)
+    assert clock_row["display_before"] == clock_row["display_after"] == before_names["2.3"]   # numbering: content
+    on_level = prepared["effect"]["classes_on_level"][0]
+    assert on_level["classes"] == 1 and on_level["students"] == 2
+    row = on_level["by_class"][0]
+    assert (row["stands_before"], row["place_before"]) == ("2.4", 4) and (row["stands_after"], row["place_after"]) == ("2.4", 9)
+    assert row["gaps_after"] == ["2.5", "2.6", "2.7", "2.8", "2.9"]   # lessons it does not have now come before 2.4
+    assert call("publish_course_change", approval_id=prepared["approval_id"])["ok"]
+    assert level_2()[:9] == [f"2.{n}" for n in range(1, 10)]   # learners: not yet
+    outline = call("get_course_outline", level=2)["levels"][0]
+    assert [l["id"] for l in outline["lessons"]] == NEW_ORDER and outline["reordered"] and outline["numbering"] == "content"
+
+    publish = call("prepare_course_publish")
+    assert publish["ok"] and publish["effect"]["lesson_order"][0]["after"][:9] == NEW_ORDER
+    assert publish["effect"]["classes_on_level"][0]["by_class"][0]["gaps_after"] == ["2.5", "2.6", "2.7", "2.8", "2.9"]
+    assert call("publish_course_version", approval_id=publish["approval_id"])["ok"]
+    assert level_2()[:9] == NEW_ORDER and names() == before_names   # the path's order; every lesson keeps its name
+    assert items() == before_items   # every item keeps its id, topic and key: the student's progress still counts
+    assert auth.learners_per_item([(clock["cat"], clock["key"])]) == {(clock["cat"], clock["key"]): 1}
+    assert any(c["id"] == clock["cat"] for c in course.current().categories)   # the class's homework still exists
+    cats = [c["id"] for c in course.current().categories if c["lesson"].startswith("2.")]
+    assert cats.index(next(c for c in cats if c.startswith("l2.3-"))) > cats.index(next(c for c in cats if c.startswith("l2.9-")))
+
+    back = call("prepare_course_publish", number=1)
+    assert back["ok"] and back["effect"]["lesson_order"][0]["after"][:9] == [f"2.{n}" for n in range(1, 10)]
+    assert call("publish_course_version", approval_id=back["approval_id"])["ok"]
+    assert level_2()[:9] == [f"2.{n}" for n in range(1, 10)] and items() == before_items
+
+
+def test_lessons_numbered_by_position_and_moved_one_at_a_time(mcp):
+    auth, store, call = mcp
+    by_place = call("prepare_course_change", operation="reorder_lessons",
+                    change={"level": 2, "order": NEW_ORDER, "numbering": "position"})
+    clock = next(l for l in by_place["effect"]["lesson_order"][0]["lessons"] if l["id"] == "2.3")
+    first = call("get_course_outline", level=2)["levels"][0]["first"]
+    assert clock["display_before"] == f"שיעור {first + 2}" and clock["display_after"] == f"שיעור {first + 7}"
+    moved = call("prepare_course_change", operation="move_lesson", change={"level": 2, "lesson": "2.3", "to": 8})
+    assert moved["ok"] and moved["effect"]["lesson_order"][0]["after"][:9] == ["2.1", "2.2", "2.4", "2.5", "2.6",
+                                                                                "2.7", "2.8", "2.9", "2.3"]
+    bad = call("prepare_course_change", operation="reorder_lessons",
+               change={"level": 2, "order": NEW_ORDER, "numbering": "alphabet"})
+    assert bad["ok"] is False and "numbering" in bad["error"]

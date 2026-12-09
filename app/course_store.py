@@ -306,21 +306,52 @@ def outline(doc: dict, level: int | None = None) -> list[dict]:
     for lv in doc["levels"]:
         if level is not None and lv["level"] != level:
             continue
-        shown = course.display_names(lv)
+        shown = course.display_names(lv)   # in the order learners meet the lessons
+        place = {n: k for k, n in enumerate(shown)}
         label = lambda n: (lv.get("labels") or {}).get(str(n)) or None
         written = {lesson["n"] for lesson in lv.get("lessons") or []}
         out.append({"level": lv["level"], "name": lv["name"], "edition": course.edition_of(lv), "count": lv["count"],
-                    "first": lv.get("first", 1), "lessons": [
+                    "first": lv.get("first", 1), "numbering": lv.get("numbering", "content"),
+                    "reordered": "order" in lv, "lessons": [
             {"id": course.workbook.lesson_id(lv["level"], lesson["n"]), "n": lesson["n"],
              "label": label(lesson["n"]), "display": shown[lesson["n"]][0],
              "topics": [{"id": course.cat_of(lv["level"], lesson["n"], t["tid"]), "tid": t["tid"],
                          "name": t["name"], "kind": t["kind"], "generated": "generator" in t,
                          "size": len(t.get("items") or t.get("ids") or {}),
                          **({"story": t["story"]} if "story" in t else {})} for t in lesson["topics"]]}
-            for lesson in lv.get("lessons") or []],
+            for lesson in sorted(lv.get("lessons") or [], key=lambda lesson: place[lesson["n"]])],
             # the level's lessons not written yet, as learners see them (coming soon)
             "planned": [{"id": course.workbook.lesson_id(lv["level"], n), "n": n, "label": label(n), "display": d}
                         for n, (d, _number) in shown.items() if n not in written]})
+    return out
+
+
+def classes_on_reordered(lesson_order: list[dict], classes: list[dict]) -> list[dict]:
+    """For each level whose lessons a change puts in another order (diff's `lesson_order`): how many Arabic classes
+    study it and how many students they have, and each class's place on its path before and after: the lessons of
+    the level it has, in the old and the new order, the last of them (where it stands), and the lessons it does not
+    have yet that now come before one it has (a gap on its path). Names and counts only."""
+    out = []
+    for change in lesson_order:
+        on_level = set(change["before"]) | set(change["after"])
+        rows, students = [], set()
+        for c in classes:
+            if (c.get("subject") or "") not in ("", "ערבית"):
+                continue
+            has = [l for l in c.get("lessons") or [] if l in on_level]
+            if not has:
+                continue
+            students.update(e.lower() for e in c.get("emails") or [])
+            before = [l for l in change["before"] if l in has]
+            after = [l for l in change["after"] if l in has]
+            last_after = change["after"].index(after[-1])
+            gaps = [l for l in change["after"][:last_after] if l not in has]
+            rows.append({"id": c.get("id"), "name": c.get("name"), "students": len(c.get("emails") or []),
+                         "lessons_before": before, "lessons_after": after,
+                         "stands_before": before[-1], "stands_after": after[-1],
+                         "place_before": change["before"].index(before[-1]) + 1, "place_after": last_after + 1,
+                         "gaps_after": gaps})
+        out.append({"level": change["level"], "classes": len(rows), "students": len(students), "by_class": rows})
     return out
 
 

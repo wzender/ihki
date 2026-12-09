@@ -76,18 +76,36 @@ def editions(doc: dict) -> list[str]:
 MAX_LABEL = 40
 
 
+NUMBERINGS = ("content", "position")
+
+
+def lesson_sequence(level: dict) -> list[int]:
+    """The level's lessons (their n) in the order learners meet them: its written lessons in `order` when the level
+    has one (reorder_lessons), then the planned ones; without `order`, 1..count."""
+    count = int(level.get("count") or 0)
+    order = [n for n in level.get("order") or [] if isinstance(n, int)]
+    if not order:
+        return list(range(1, count + 1))
+    return order + [n for n in range(1, count + 1) if n not in set(order)]
+
+
 def display_names(level: dict) -> dict[int, tuple[str, int | None]]:
-    """Each of the level's lessons 1..count: (what learners see, its number). A lesson its `labels` names shows that
-    name and has no number; the others are "שיעור <number>", numbered on from `first` past the named ones."""
-    labels, number, out = level.get("labels") or {}, level.get("first", 1), {}
-    for n in range(1, int(level.get("count") or 0) + 1):
+    """Each of the level's lessons, in the order learners meet them (`lesson_sequence`): (what learners see, its
+    number). A lesson its `labels` names shows that name and has no number; the others are "שיעור <number>", numbered
+    on from `first` past the named ones. The numbers go with the content (`numbering` "content", the default: a
+    lesson keeps the number the printed workbook gives it, 1..count, wherever it is placed) or with the place
+    ("position": counted along the order)."""
+    labels, number, numbers = level.get("labels") or {}, level.get("first", 1), {}
+    sequence = lesson_sequence(level)
+    counted = sequence if level.get("numbering") == "position" else range(1, int(level.get("count") or 0) + 1)
+    for n in counted:
         label = " ".join(str(labels.get(str(n)) or "").split())
         if label:
-            out[n] = (label, None)
+            numbers[n] = (label, None)
         else:
-            out[n] = (f"שיעור {number}", number)
+            numbers[n] = (f"שיעור {number}", number)
             number += 1
-    return out
+    return {n: numbers[n] for n in sequence}
 
 
 def cat_of(level: int, n: int, tid: str) -> str:
@@ -225,6 +243,14 @@ def validate(doc: dict) -> None:
         if not str(level.get("name") or "").strip() or not isinstance(count, int) or isinstance(count, bool) \
                 or not 1 <= count <= MAX_LEVEL_LESSONS or not isinstance(level.get("first", 1), int):
             raise CourseError(f"שלב {number}: צריך שם ומספר שיעורים בין 1 ל-{MAX_LEVEL_LESSONS}")
+        order = level.get("order")
+        written_ns = [lesson.get("n") for lesson in level.get("lessons") or []]
+        if order is not None and (not isinstance(order, list) or any(not isinstance(n, int) or isinstance(n, bool)
+                                                                       for n in order)
+                                  or sorted(order) != sorted(written_ns) or len(set(order)) != len(order)):
+            raise CourseError(f"שלב {number}: סדר השיעורים צריך למנות כל שיעור כתוב של השלב פעם אחת")
+        if level.get("numbering", "content") not in NUMBERINGS:
+            raise CourseError(f"שלב {number}: המספור הוא content או position")
         labels = level.get("labels")
         if labels is not None and (not isinstance(labels, dict) or any(
                 not str(k).isdigit() or not 1 <= int(k) <= count or not isinstance(v, str) or not v.strip()
@@ -283,8 +309,8 @@ def compile_course(doc: dict) -> Compiled:
                             "level": str(number), "n": shown, **({"label": label.strip()} if label else {}),
                             **({} if n in written else {"soon": True})})
     for level in doc["levels"]:
-        number = level["level"]
-        for lesson in level.get("lessons") or []:
+        number, place = level["level"], {n: k for k, n in enumerate(lesson_sequence(level))}
+        for lesson in sorted(level.get("lessons") or [], key=lambda lesson: place.get(lesson["n"], lesson["n"])):
             learn_tid = next((t["tid"] for t in lesson["topics"] if t["kind"] == "learn"), None)
             for topic in lesson["topics"]:
                 cat = cat_of(number, lesson["n"], topic["tid"])

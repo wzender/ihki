@@ -20,7 +20,8 @@ log = logging.getLogger("ihki.course_mcp")
 
 DRAFT_OPERATIONS = ("add_items", "update_item", "delete_items", "move_item", "replace_topic_items", "set_generator",
                     "add_topic", "update_topic", "delete_topic", "move_topic", "add_lesson", "add_level",
-                    "update_level", "update_lesson", "delete_level", "add_edition", "delete_edition")
+                    "update_level", "update_lesson", "delete_level", "add_edition", "delete_edition",
+                    "reorder_lessons", "move_lesson")
 OPERATIONS = DRAFT_OPERATIONS + ("add_word",)
 STALE = "הטיוטה השתנתה מאז שהשינוי הוכן. הכינו אותו מחדש"
 INVALID = "האישור אינו תקף, פג תוקף, שייך למשתמש אחר או כבר נוצל."
@@ -52,7 +53,17 @@ CHANGE_HELP = (
     "\"n\": 1, \"label\": \"שיעור הכנה\"}: it takes no number and the next lesson is numbered from `first`; an empty "
     "or null label numbers it again. Written or planned; its id, topics, items, learners' progress and the classes "
     "and homework that name it stay. `count` still counts every lesson, the named ones too; the effect lists each "
-    "lesson's name before and after in `lesson_names`); delete_level {level} (the last level of an edition, while it has no written lesson); "
+    "lesson's name before and after in `lesson_names`); reorder_lessons {level, order: [lesson ids], numbering?} (the "
+    "order learners meet a level's written lessons, e.g. {\"level\": 2, \"order\": [\"2.1\", \"2.2\", \"2.5\", "
+    "\"2.6\", \"2.7\", \"2.8\", \"2.9\", \"2.3\", \"2.4\"]}: every written lesson of the level once, the planned "
+    "ones stay after them. Each lesson keeps its id, topics, items and keys, so the learners' progress, the classes "
+    "and the homework that name it. numbering \"content\" (the default) keeps each lesson's workbook number wherever "
+    "it is (the printed workbook's), \"position\" numbers them along the new order; a named lesson keeps its name "
+    "either way. The effect shows the order and each lesson's name before and after in `lesson_order`, and in "
+    "`classes_on_level` the classes and students on the level and where each class stands before and after, with the "
+    "lessons it does not have yet that now come before one it has (gaps_after); the path, the student view and the "
+    "per-lesson access follow the new order once it is published); move_lesson {level, lesson, to} (one written "
+    "lesson to place `to`, from 0, among the level's written lessons); delete_level {level} (the last level of an edition, while it has no written lesson); "
     "add_word {word (Arabic letters), tr (Hebrew letters, pointed), meaning}. An item's Arabic is written in Arabic "
     "letters (ar) or in Hebrew letters (tr), one of them; a word in Hebrew letters the course's dictionary does not "
     "have is read by rule and listed in `guessed`.")
@@ -188,6 +199,9 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
             effect = store.with_learners(course_draft.diff(doc, new))
             if course_draft.empty(effect):
                 raise course.CourseError("השינוי הזה לא משנה דבר בחוברת")
+            if effect.get("lesson_order"):   # the classes on a level whose lessons change order, and where each stands
+                effect["classes_on_level"] = course_store.classes_on_reordered(effect["lesson_order"],
+                                                                               store.auth.classes(fresh=True))
             plan = {"operation": "course_change", "op": op,
                     "draft": row["number"] if row else None, "expected": row["updated_at"] if row else None}
             approval_id, _ = approvals.prepare(str(current["id"]), plan)
@@ -271,7 +285,10 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
                 raise course.CourseError(f"גרסה {row['number']} היא כבר הגרסה המפורסמת")
             effect = store.with_learners(course_draft.diff(store._published_doc(), row["document"]))
             guessed = effect.pop("guessed", {})
-            affected = course_store.affected_classes(row["document"], store.auth.classes(fresh=True))
+            classes = store.auth.classes(fresh=True)
+            affected = course_store.affected_classes(row["document"], classes)
+            if effect.get("lesson_order"):
+                effect["classes_on_level"] = course_store.classes_on_reordered(effect["lesson_order"], classes)
             plan = {"operation": "course_publish", "number": row["number"], "status": row["status"],
                     "updated_at": row.get("updated_at"), "published": published["number"] if published else None}
             approval_id, _ = approvals.prepare(str(current["id"]), plan)
