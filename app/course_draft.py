@@ -5,16 +5,19 @@ with a Hebrew message when the change is not allowed or the course would no long
 is not touched. Operations (`op["op"]`), each naming the topic by its id (`cat`, e.g. "l1-say"):
   add_items {cat, items: [{he, ar | tr, he_say?}], at?}    new items, each a new id and a key (its Hebrew, numbered
                                                            when the topic has that key already), at `at` or at the end
-  update_item {cat, id, he?, ar?, tr?, he_say?}            the item's text; its id and key stay, and so its progress
+  update_item {cat, id, he?, ar?, tr?, he_say?}            the item's text; its id and key stay, and so its progress.
+                                                           tr and ar together: read from tr, its Arabic letters ar
   delete_items {cat, ids}                                   the items; their progress no longer counts
   move_item {cat, id, to}                                   within its topic, to place `to` (from 0)
   replace_items {cat, items: [{he, ar | tr, he_say?}]}      the whole topic from a revised page: each incoming item
                                                            matched to an existing one (`match_items`) keeps its id and
                                                            key, the rest are new, the unmatched existing ones go
   set_generator {cat, args}                                 a conjugation table's word list; forms that stay keep ids
-  add_topic {level, n, tid, name, kind, ordered?, at?, write?, unit?, task?, story?}
+  add_topic {level, n, tid, name, kind, ordered?, at?, write?, unit?, task?, story?, word_bank?}
                                                            story {"voices": [...]} marks it a story on the path
-  update_topic {cat, name?, ordered?, unit?, task?, write?, story?}   story null takes the mark off
+  update_topic {cat, name?, ordered?, unit?, task?, write?, story?, word_bank?}   story null takes the mark off;
+                                                           word_bank true/false puts its items in the word bank or
+                                                           out of it, null goes back to the default (course.in_word_bank)
   delete_topic {cat}
   move_topic {cat, to}                                      within its lesson
   add_lesson {level, n}                                     a planned lesson of the level gets written (empty)
@@ -46,10 +49,16 @@ from . import course, workbook
 from .course import CourseError
 
 EDITABLE_ITEM = ("he", "ar", "tr", "he_say")
-TOPIC_FIELDS = ("name", "ordered", "unit", "task", "write", "story", "dialogue")
+TOPIC_FIELDS = ("name", "ordered", "unit", "task", "write", "story", "dialogue", "word_bank")
 
 
 MAX_VOICES = 4
+
+
+def _word_bank(value) -> bool:
+    if not isinstance(value, bool):
+        raise CourseError("word_bank הוא true (במאגר המילים) או false (לא במאגר), או null לברירת המחדל")
+    return value
 
 
 def _story(value) -> dict:
@@ -89,8 +98,8 @@ def _item_fields(raw: dict) -> dict:
     item = {k: " ".join(str(raw[k]).split()) for k in EDITABLE_ITEM if raw.get(k)}
     if not item.get("he"):
         raise CourseError("לכל פריט צריך עברית")
-    if bool(item.get("ar")) == bool(item.get("tr")):
-        raise CourseError(f"{item['he']}: כתבו את הערבית באותיות ערביות (ar) או באותיות עבריות (tr), אחת מהן")
+    if not item.get("ar") and not item.get("tr"):
+        raise CourseError(f"{item['he']}: כתבו את הערבית באותיות ערביות (ar), באותיות עבריות (tr), או בשתיהן")
     return item
 
 
@@ -144,9 +153,11 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
             raise CourseError(f"{cat}: אין פריט {op.get('id')}")
         merged = {**{k: item[k] for k in EDITABLE_ITEM if k in item},
                   **{k: op[k] for k in EDITABLE_ITEM if k in op}}
-        if "ar" in op and op["ar"]:
+        # one of them alone replaces the item's Arabic: in Arabic letters (its words from the dictionary) or in
+        # Hebrew letters (read by the rules). Both: read from tr, written in Arabic letters as ar says
+        if op.get("ar") and not op.get("tr"):
             merged.pop("tr", None)
-        if "tr" in op and op["tr"]:
+        if op.get("tr") and not op.get("ar"):
             merged.pop("ar", None)
         fields = _item_fields(merged)
         for k in EDITABLE_ITEM:
@@ -204,6 +215,8 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
                  **{k: op[k] for k in ("write", "unit", "task", "dialogue") if op.get(k)}}
         if op.get("story") is not None:
             topic["story"] = _story(op["story"])
+        if op.get("word_bank") is not None:
+            topic["word_bank"] = _word_bank(op["word_bank"])
         if topic["kind"] not in course.NO_ITEMS:
             topic["items"] = []
         at = op.get("at")
@@ -221,7 +234,7 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
                 if op[k] in (None, "", {}):
                     topic.pop(k, None)
                 else:
-                    topic[k] = op[k] if k != "ordered" else bool(op[k])
+                    topic[k] = bool(op[k]) if k == "ordered" else _word_bank(op[k]) if k == "word_bank" else op[k]
     elif kind == "delete_topic":
         lesson, topic = _find_topic(new, cat)
         lesson["topics"].remove(topic)

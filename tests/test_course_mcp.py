@@ -288,3 +288,45 @@ def test_lessons_numbered_by_position_and_moved_one_at_a_time(mcp):
     bad = call("prepare_course_change", operation="reorder_lessons",
                change={"level": 2, "order": NEW_ORDER, "numbering": "alphabet"})
     assert bad["ok"] is False and "numbering" in bad["error"]
+
+
+def test_a_developer_confirms_an_added_words_pronunciation_through_its_approval(mcp):
+    auth, store, call = mcp
+    added = call("prepare_course_change", operation="add_word", change={"word": "عمّو", "tr": "עַמّוֹ"})
+    call("publish_course_change", approval_id=added["approval_id"])
+    assert call("prepare_course_change", operation="review_word",
+                change={"word": "عمّو", "ipa": ["ʕ a m m o"]})["ok"] is False   # a manager, not a developer
+    call.who = {**MANAGER, "permissions": ["*"]}
+    assert call("prepare_course_change", operation="review_word", change={"word": "زرافة", "ipa": ["x"]})["ok"] is False
+    prepared = call("prepare_course_change", operation="review_word", change={"word": "عمّو", "ipa": "ʕ a m m o"})
+    assert prepared["ok"] and prepared["preview"]["ipa"] == ["ʕ a m m o"] and auth.words["عمّو"]["ipa_source"] == "rule"
+    assert call("publish_course_change", approval_id=prepared["approval_id"])["ok"]
+    assert auth.words["عمّو"]["ipa"] == ["ʕ a m m o"] and auth.words["عمّو"]["ipa_source"] == "reviewed"
+
+
+def test_a_publish_preview_is_a_summary_unless_the_full_effect_is_asked(mcp):
+    _, _, call = mcp
+    change = call("prepare_course_change", operation="delete_topic", change={"cat": "l1-say"})
+    call("publish_course_change", approval_id=change["approval_id"])
+    brief = call("prepare_course_publish")
+    assert brief["detail"] == "summary" and "items_deleted" not in brief["effect"]
+    assert brief["effect"]["items_by_topic"] and "practised_items" in brief["effect"]
+    full = call("prepare_course_publish", detail="full")
+    assert full["detail"] == "full" and full["effect"]["items_deleted"]
+    assert len(str(brief)) < len(str(full))
+
+
+def test_the_word_bank_is_read_and_a_topic_put_in_it_through_a_change(mcp):
+    _, _, call = mcp
+    bank = call("get_word_bank", level=1, lesson="1")
+    lesson = bank["lessons"][0]
+    by = {t["id"]: t["by"] for t in lesson["topics"]}
+    assert bank["ok"] and lesson["id"] == "1" and by["l1-new"] == "default" and "l1-say" not in by
+    assert all(t["items"] for t in lesson["topics"])
+    assert "l1-say" in [t["id"] for t in lesson["not_in_bank"]]
+    prepared = call("prepare_course_change", operation="update_topic", change={"cat": "l1-say", "word_bank": True})
+    assert prepared["effect"]["topics_changed"][0]["fields"]["word_bank"] == {"from": None, "to": True}
+    call("publish_course_change", approval_id=prepared["approval_id"])
+    after = call("get_word_bank", level=1, lesson="1")["lessons"][0]
+    assert {t["id"]: t["by"] for t in after["topics"]} == {**by, "l1-say": "set"}
+    assert call("get_word_bank", level=99)["ok"] is False

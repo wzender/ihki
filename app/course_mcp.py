@@ -22,7 +22,7 @@ DRAFT_OPERATIONS = ("add_items", "update_item", "delete_items", "move_item", "re
                     "add_topic", "update_topic", "delete_topic", "move_topic", "add_lesson", "add_level",
                     "update_level", "update_lesson", "delete_level", "add_edition", "delete_edition",
                     "reorder_lessons", "move_lesson")
-OPERATIONS = DRAFT_OPERATIONS + ("add_word",)
+OPERATIONS = DRAFT_OPERATIONS + ("add_word", "review_word")
 STALE = "הטיוטה השתנתה מאז שהשינוי הוכן. הכינו אותו מחדש"
 INVALID = "האישור אינו תקף, פג תוקף, שייך למשתמש אחר או כבר נוצל."
 BUSY = "בוצעו יותר מדי פעולות. נסו שוב בעוד דקה."
@@ -36,7 +36,10 @@ CHANGE_HELP = (
     "incoming item is matched to an existing one by its Hebrew, and its place, and keeps its id and key, so its "
     "learners' progress; unmatched existing items are deleted); set_generator {cat, args} (a conjugation table's word "
     "list, as get_course_topic shows it); add_topic {level, n, tid, name, kind: learn|match|say|read|write, ordered?, "
-    "at?, story?}; update_topic {cat, name?, ordered?, story?} (story marks the topic a story on the learners' path: "
+    "at?, story?, unit?, word_bank?}; update_topic {cat, name?, ordered?, story?, unit?, word_bank?} (word_bank "
+    "true/false puts the topic's items in the app's word bank, מילים ופעלים ‣ מילים, or takes them out; null goes back "
+    "to the default: a word list or a topic whose unit is \"מילה\" is in it, others are not; get_word_bank shows it. "
+    "story marks the topic a story on the learners' path: "
     "{\"voices\": []} for one narrator, or two voice names for speakers in turn; on update_topic null takes the "
     "mark off; get_course_outline and get_course_topic show it, and the effect lists it in topics_changed); delete_topic {cat}; move_topic {cat, to}; add_lesson {level, n} (a "
     "lesson the level plans, written empty, then filled with add_topic); add_level {name, count, first?, edition?} (a new "
@@ -64,9 +67,14 @@ CHANGE_HELP = (
     "lessons it does not have yet that now come before one it has (gaps_after); the path, the student view and the "
     "per-lesson access follow the new order once it is published); move_lesson {level, lesson, to} (one written "
     "lesson to place `to`, from 0, among the level's written lessons); delete_level {level} (the last level of an edition, while it has no written lesson); "
-    "add_word {word (Arabic letters), tr (Hebrew letters, pointed), meaning}. An item's Arabic is written in Arabic "
-    "letters (ar) or in Hebrew letters (tr), one of them; a word in Hebrew letters the course's dictionary does not "
-    "have is read by rule and listed in `guessed`.")
+    "add_word {word (Arabic letters), tr (Hebrew letters, pointed), meaning}; review_word {word, ipa: [readings]} "
+    "(developers only: confirms an added word's pronunciation, e.g. {\"word\": \"عمّو\", \"ipa\": [\"ʕ a m m o\"]}). "
+    "An item's Arabic is written in Arabic letters (ar), in Hebrew letters (tr), or both: with both, it is read "
+    "from tr (its transliteration and pronunciation) and written in Arabic letters as ar gives it, word for word "
+    "(the same number of words), with no need for the dictionary to have them; use both when the rules or the "
+    "dictionary spell a word wrong (עַמّוֹ is read عمّه, \"his uncle\": {\"tr\": \"עַמّוֹ\", \"ar\": \"عمّو\"}). "
+    "On update_item, tr alone or ar alone replaces the item's Arabic. A word in Hebrew letters the course's "
+    "dictionary does not have is read by rule and listed in `guessed`.")
 
 
 def _item(p: dict) -> dict:
@@ -78,6 +86,33 @@ def _item(p: dict) -> dict:
 def _summary(d: dict) -> dict:
     """A diff's counts, for a preview's headline."""
     return {k: len(v) for k, v in d.items() if k != "guessed" and isinstance(v, list)}
+
+
+ITEM_LISTS = ("items_added", "items_changed", "items_moved", "items_deleted")
+PRACTISED_SHOWN = 100   # the practised items a brief effect still lists one by one
+
+
+def _brief(effect: dict) -> dict:
+    """A version's effect without its item lists: everything about levels, lessons and topics as it is, the items
+    counted per topic (with the most learners on one of them), and the changed or deleted items that learners
+    practised, one by one (their progress is what a publish can take away)."""
+    out = {k: v for k, v in effect.items() if k not in ITEM_LISTS}
+    per_topic: dict[str, dict] = {}
+    for kind in ITEM_LISTS:
+        for item in effect.get(kind) or []:
+            row = per_topic.setdefault(item["cat"], {"cat": item["cat"]})
+            row[kind.removeprefix("items_")] = row.get(kind.removeprefix("items_"), 0) + 1
+            if item.get("learners"):
+                row["most_learners_on_an_item"] = max(row.get("most_learners_on_an_item", 0), item["learners"])
+    out["items_by_topic"] = sorted(per_topic.values(), key=lambda r: r["cat"])
+    practised = [{"cat": i["cat"], "id": i["id"], "he": i["he"], "learners": i["learners"],
+                  "change": "deleted" if kind == "items_deleted" else "changed"}
+                 for kind in ("items_deleted", "items_changed") for i in effect.get(kind) or [] if i.get("learners")]
+    practised.sort(key=lambda i: -i["learners"])
+    out["practised_items"] = practised[:PRACTISED_SHOWN]
+    if len(practised) > PRACTISED_SHOWN:
+        out["practised_items_more"] = len(practised) - PRACTISED_SHOWN
+    return out
 
 
 def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, approvals, read, ttl: int) -> None:
@@ -137,6 +172,28 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
                     "levels": course_store.outline(doc, level)}
         return await guarded(run)
 
+    @tool(description=("The word bank of a level: what learners find in the app's מילים ופעלים ‣ מילים, lesson by "
+                       "lesson (each lesson's words reach back to the start of its edition). For each lesson: the "
+                       "topics in the bank with their items (id, he, tr or ar), `by` \"default\" (a word list, kind "
+                       "learn, or a topic whose unit is \"מילה\") or \"set\" (its word_bank says so); `not_in_bank`, "
+                       "the topics with items that are not, which can be put in; and `verbs`, the verb game's verbs "
+                       "that open at the lesson (in code). A topic is put in or taken out with prepare_course_change "
+                       "update_topic {cat, word_bank: true|false} (null: back to the default), a word missing from "
+                       "the bank is added as an item of such a topic (add_items), and learners get it with the next "
+                       "published version. lesson: an id like \"5.3\" for one lesson. of=\"draft\" (default) or "
+                       "\"published\". Read-only."), structured_output=True)
+    async def get_word_bank(level: int, lesson: str | None = None,
+                            of: Literal["draft", "published"] = "draft") -> dict[str, Any]:
+        current, store, error = editor()
+        if current is None:
+            return {"ok": False, "error": error}
+
+        def run():
+            row = store.draft() if of == "draft" else None
+            doc = row["document"] if row else store._published_doc()
+            return {"ok": True, "of": "draft" if row else "published", **course_store.word_bank(doc, level, lesson)}
+        return await guarded(run)
+
     @tool(description=("One topic of the course's workbook with its items: each item's id (refer to items by it), "
                        "Hebrew, Arabic (in Arabic letters, or in Hebrew letters as tr) and he_say; for a conjugation "
                        "table, its word list (generator.args) and the forms it makes; and `guessed`, the words read by "
@@ -190,6 +247,28 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
                                 "pronunciation": "נקראת לפי כללי התעתיק עד שמפתח יאשר את ההגייה",
                                 "note": "המילה נוספת למילון הקורס לכל הטיוטות מיד, ולא דרך פרסום גרסה"},
                     "expires_in_seconds": ttl, "published": False}
+        if operation == "review_word":   # a developer confirms an added word's pronunciation, as the panel does
+            if "*" not in set(current.get("permissions") or ()):
+                return {"ok": False, "error": "רק מפתח/ת מאשר/ת הגייה של מילה במילון הקורס"}
+            word = str(change.get("word") or "").strip()
+            ipa = change.get("ipa")
+            ipa = [ipa] if isinstance(ipa, str) else ipa
+            if not word or not isinstance(ipa, list) or not ipa or not all(isinstance(i, str) and i.strip() for i in ipa):
+                return {"ok": False, "error": "כתבו את המילה (word) ואת ההגייה שלה (ipa: רשימה, למשל [\"ʕ a m m o\"])"}
+            try:
+                row = next((r for r in store.auth.course_lexicon() if r.get("word") == word), None)
+            except Exception:   # noqa: BLE001 (the preview still shows the reading asked for)
+                row = None
+            if row is None:
+                return {"ok": False, "error": f"אין מילה {word} במילון שנוסף (מוסיפים אותה קודם עם add_word)"}
+            plan = {"operation": "course_word_ipa", "word": word, "ipa": [i.strip() for i in ipa]}
+            approval_id, _ = approvals.prepare(str(current["id"]), plan)
+            audit("prepare_course_change", current, "prepared")
+            return {"ok": True, "approval_id": approval_id, "operation": operation,
+                    "preview": {"word": word, "ipa": plan["ipa"], "was": (row or {}).get("ipa"),
+                                "source_was": (row or {}).get("ipa_source"),
+                                "note": "ההגייה מאושרת במילון הקורס לכל הטיוטות ולגרסה המפורסמת מיד"},
+                    "expires_in_seconds": ttl, "published": False}
         op = {**{k: v for k, v in change.items() if k != "op"},
               "op": "replace_items" if operation == "replace_topic_items" else operation}
 
@@ -229,10 +308,18 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
             audit("publish_course_change", current, "refused", "rate_limit")
             return {"ok": False, "error": BUSY}
         item = approvals.consume(approval_id, str(current["id"]))
-        if item is None or item.plan.get("operation") not in ("course_change", "course_word"):
+        if item is None or item.plan.get("operation") not in ("course_change", "course_word", "course_word_ipa"):
             audit("publish_course_change", current, "refused", "invalid_approval")
             return {"ok": False, "error": INVALID}
         plan, by = item.plan, str(current.get("email") or "")
+        if plan["operation"] == "course_word_ipa":
+            def review():
+                store.set_word_ipa(plan["word"], plan["ipa"], by)
+                return {"ok": True, "word": plan["word"], "ipa": plan["ipa"], "published": True}
+            answer = await guarded(review)
+            audit("publish_course_change", current, "success" if answer.get("ok") else "refused",
+                  label=f"הגייה מאושרת במילון הקורס: {plan['word']}")
+            return answer
         if plan["operation"] == "course_word":
             def add():
                 row = store.add_word(plan["word"], plan["tr"], plan["meaning"], by)
@@ -262,8 +349,14 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
                        "learners have now (lessons, topics and items added, changed, moved and deleted, with learner "
                        "counts) and the classes it changes for (a lesson they study that it does not write, a homework "
                        "topic it drops). Changes nothing; returns a ten-minute approval for publish_course_version, "
-                       "to use only after the manager explicitly confirms."), structured_output=True)
-    async def prepare_course_publish(number: int | None = None) -> dict[str, Any]:
+                       "to use only after the manager explicitly confirms. detail=\"summary\" (the default) gives "
+                       "the counts, the levels, lessons and topics added, deleted, renamed or reordered, the affected "
+                       "classes, and per topic how many items are added, changed, moved and deleted with the most "
+                       "learners on any of them, plus the deleted or changed items that learners practised; "
+                       "detail=\"full\" lists every item and every word read by rule (large for a big version)."),
+          structured_output=True)
+    async def prepare_course_publish(number: int | None = None,
+                                     detail: Literal["summary", "full"] = "summary") -> dict[str, Any]:
         current, store, error = editor("course.publish")
         if current is None:
             return {"ok": False, "error": error}
@@ -293,8 +386,10 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
                     "updated_at": row.get("updated_at"), "published": published["number"] if published else None}
             approval_id, _ = approvals.prepare(str(current["id"]), plan)
             return {"ok": True, "approval_id": approval_id, "number": row["number"], "status": row["status"],
-                    "replaces": plan["published"], "summary": _summary(effect), "effect": effect,
+                    "replaces": plan["published"], "summary": _summary(effect), "detail": detail,
+                    "effect": effect if detail == "full" else _brief(effect),
                     "words_read_by_rule": sum(len(v) for v in guessed.values()),
+                    **({"words_read_by_rule_list": guessed} if detail == "full" else {}),
                     "affected_classes": affected, "expires_in_seconds": ttl, "published": False,
                     # counted from the attempts' rows, which is slow: the SQL that lets the database count them
                     **({"setup": course_store.MIGRATE_ITEM_LEARNERS}

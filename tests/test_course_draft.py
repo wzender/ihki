@@ -92,7 +92,7 @@ def test_topics_and_lessons(doc):
 
 @pytest.mark.parametrize("op, says", [
     ({"op": "add_items", "cat": "l1-pairs", "items": [{"he": "x", "ar": "باب"}]}, "אין פריטים משלו"),
-    ({"op": "add_items", "cat": "l1-say", "items": [{"he": "x"}]}, "אחת מהן"),
+    ({"op": "add_items", "cat": "l1-say", "items": [{"he": "x"}]}, "או בשתיהן"),
     ({"op": "add_items", "cat": "l1-say", "items": [{"he": "ג'ירפה", "ar": "زرافة"}]}, "not in LEX: زرافة"),
     ({"op": "add_topic", "level": 1, "n": 1, "tid": "say", "name": "x", "kind": "say"}, "קיים כבר"),
     ({"op": "add_topic", "level": 1, "n": 1, "tid": "fresh", "name": "x", "kind": "sing"}, "סוג נושא"),
@@ -286,3 +286,34 @@ def test_a_deletion_does_not_count_the_items_after_it_as_moved_and_a_move_counts
     assert [i["id"] for i in d["items_deleted"]] == [a] and d["items_moved"] == []
     moved, _ = apply(doc, {"op": "move_item", "cat": "l1-say", "id": c, "to": 0})
     assert [i["id"] for i in diff(doc, moved)["items_moved"]] == [c]
+
+
+def test_an_item_may_give_its_arabic_in_both_scripts_read_from_tr_in_ars_letters(doc):
+    item = topic(doc, "l1-say")["items"][0]
+    new, _ = apply(doc, {"op": "update_item", "cat": "l1-say", "id": item["id"], "tr": "עַמّוֹ", "ar": "عمّو"})
+    after = next(i for i in topic(new, "l1-say")["items"] if i["id"] == item["id"])
+    assert (after["ar"], after["tr"]) == ("عمّو", "עַמّוֹ")
+    phrase = next(p for p in course.compile_course(new).phrases if p["id"] == item["id"])
+    assert phrase["variants"][0][0] == "عمّو" and phrase["tr"] == "עַמّוֹ"
+    only_ar, _ = apply(new, {"op": "update_item", "cat": "l1-say", "id": item["id"], "ar": "مرحبا"})
+    assert "tr" not in next(i for i in topic(only_ar, "l1-say")["items"] if i["id"] == item["id"])
+    with pytest.raises(CourseError, match="מילים"):
+        apply(doc, {"op": "update_item", "cat": "l1-say", "id": item["id"], "tr": "עַמّוֹ", "ar": "عمّو مرحبا"})
+
+
+def test_a_topic_is_put_in_the_word_bank_or_taken_out_and_back_to_its_default(doc):
+    say, new = topic(doc, "l1-say"), topic(doc, "l1-new")
+    assert not course.in_word_bank(say) and course.in_word_bank(new)
+    cats = {c["id"]: c for c in course.compile_course(doc).categories}
+    assert cats["l1-new"].get("words") and not cats["l1-say"].get("words")
+    put, _ = apply(doc, {"op": "update_topic", "cat": "l1-say", "word_bank": True})
+    out, _ = apply(put, {"op": "update_topic", "cat": "l1-new", "word_bank": False})
+    cats = {c["id"]: c for c in course.compile_course(out).categories}
+    assert cats["l1-say"]["words"] and not cats["l1-new"].get("words")
+    assert diff(doc, out)["topics_changed"][0]["fields"]["word_bank"] == {"from": None, "to": False}
+    back, _ = apply(out, {"op": "update_topic", "cat": "l1-new", "word_bank": None})
+    assert "word_bank" not in topic(back, "l1-new")
+    worded, _ = apply(doc, {"op": "update_topic", "cat": "l1-say", "unit": "מילה"})
+    assert course.in_word_bank(topic(worded, "l1-say"))
+    with pytest.raises(CourseError, match="word_bank"):
+        apply(doc, {"op": "update_topic", "cat": "l1-say", "word_bank": "yes"})

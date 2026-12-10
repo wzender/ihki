@@ -48,6 +48,8 @@ def test_the_course_serves_exactly_what_the_code_workbook_served():
         served = plain(getattr(phrases, name.upper()))
         if name == "levels":   # each level now says its edition: the workbook's are all of the first
             assert {level.pop("edition") for level in served} == {"פברואר 2026"}
+        if name == "categories":   # each says now whether its items are in the word bank: the word lists and words
+            assert all(bool(c.pop("words", False)) == bool(c.get("learn") or c.get("unit") == "מילה") for c in served)
         assert served == SNAPSHOT[name], name
 
 
@@ -85,7 +87,8 @@ def test_conjugation_tables_are_kept_as_their_generator_and_word_list(doc):
     (lambda d: topic(d, "l1-say")["items"][0].update(id=d["reserved"][0][0]), "מחוץ לטווח"),
     (lambda d: topic(d, "l1-say")["items"][1].update(key=topic(d, "l1-say")["items"][0]["key"]), "מפתח"),
     (lambda d: topic(d, "l1-say").update(kind="sing"), "סוג נושא"),
-    (lambda d: topic(d, "l1-say")["items"][0].update(tr="אַנַא"), "בדיוק אחד"),
+    (lambda d: [topic(d, "l1-say")["items"][0].pop(k, None) for k in ("ar", "tr")], "או שניהם"),
+    (lambda d: topic(d, "l1-say").update(word_bank="yes"), "word_bank"),
     (lambda d: d.update(format=2), "תבנית"),
 ])
 def test_a_document_that_breaks_a_rule_is_refused(doc, change, says):

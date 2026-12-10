@@ -318,12 +318,50 @@ def outline(doc: dict, level: int | None = None) -> list[dict]:
              "topics": [{"id": course.cat_of(lv["level"], lesson["n"], t["tid"]), "tid": t["tid"],
                          "name": t["name"], "kind": t["kind"], "generated": "generator" in t,
                          "size": len(t.get("items") or t.get("ids") or {}),
-                         **({"story": t["story"]} if "story" in t else {})} for t in lesson["topics"]]}
+                         **({"story": t["story"]} if "story" in t else {}),
+                         **({"word_bank": True} if course.in_word_bank(t) else {})} for t in lesson["topics"]]}
             for lesson in sorted(lv.get("lessons") or [], key=lambda lesson: place[lesson["n"]])],
             # the level's lessons not written yet, as learners see them (coming soon)
             "planned": [{"id": course.workbook.lesson_id(lv["level"], n), "n": n, "label": label(n), "display": d}
                         for n, (d, _number) in shown.items() if n not in written]})
     return out
+
+
+def word_bank(doc: dict, level: int, lesson: str | None = None) -> dict:
+    """The word bank (the app's מילים ופעלים ‣ מילים) of a level, lesson by lesson in the order learners meet them:
+    the topics whose items are in it (course.in_word_bank) with their items, whether each is there by default (a word
+    list, or unit "מילה") or because the course says so (word_bank), the topics that could be put in it, and the verbs
+    of the verb game that open at the lesson (code, not the workbook). `lesson`, an id like "5.3", narrows it."""
+    from .verb_game import VERB_META
+    lv = next((v for v in doc["levels"] if v["level"] == level), None)
+    if lv is None:
+        raise course.CourseError(f"אין שלב {level}")
+    shown, out = course.display_names(lv), []
+    place = {n: k for k, n in enumerate(shown)}
+    for ls in sorted(lv.get("lessons") or [], key=lambda x: place[x["n"]]):
+        lid = course.workbook.lesson_id(level, ls["n"])
+        if lesson is not None and lid != lesson:
+            continue
+        topics, others = [], []
+        for t in ls["topics"]:
+            if t["kind"] in course.NO_ITEMS:
+                continue
+            row = {"id": course.cat_of(level, ls["n"], t["tid"]), "name": t["name"], "kind": t["kind"],
+                   **({"unit": t["unit"]} if t.get("unit") else {})}
+            if course.in_word_bank(t):
+                items = t.get("items")
+                topics.append({**row, "by": "set" if "word_bank" in t else "default",
+                               "items": [{"id": i["id"], "he": i["he"], **{k: i[k] for k in ("tr", "ar") if i.get(k)}}
+                                         for i in items] if items is not None else [{"he": he} for he in t.get("ids") or {}]})
+            else:
+                others.append({**row, "size": len(t.get("items") or t.get("ids") or {}),
+                               **({"by": "set"} if "word_bank" in t else {})})
+        out.append({"id": lid, "display": shown[ls["n"]][0], "topics": topics, "not_in_bank": others,
+                    "verbs": [m["name"] for m in VERB_META.values() if m.get("unlock") == lid]})
+    if lesson is not None and not out:
+        raise course.CourseError(f"אין שיעור כתוב {lesson} בשלב {level}")
+    return {"level": level, "name": lv["name"], "edition": course.edition_of(lv), "lessons": out,
+            "words": sum(len(t["items"]) for ls in out for t in ls["topics"])}
 
 
 def classes_on_reordered(lesson_order: list[dict], classes: list[dict]) -> list[dict]:

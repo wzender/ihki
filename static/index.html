@@ -3725,7 +3725,7 @@ async function openVerbConj(p){   // a click on a verb of the table: all its for
   if(missing) body.append(mark("vc-note","— צורה שעוד לא הוזנה.","p"));
 }
 $("vtConjClose").onclick=()=>$("vtConjDlg").close();
-/* The words learnt so far (מילים ופעלים ‣ מילים): every word of the lessons' word lists up to the lesson the student is
+/* The words learnt so far (מילים ופעלים ‣ מילים): every word of the word bank's topics (course.in_word_bank) up to the lesson the student is
    on, by lesson, in Hebrew letters with its meaning; a noun's plural where a teacher approved it (plurals.json); ✓ where
    the student already said it well; 🔊 says it; a search in Hebrew or in Hebrew letters. */
 let WORD_PLURALS={}, wtMode=store.get("ihki.wordsMode","verbs"), wlQuery="", wlAt=null;
@@ -3752,7 +3752,8 @@ function dictScore(q,entry){   // lower is better: the word itself, its start, a
 }
 function drawWordList(box){
   const lessons=LESSONS.filter(l=>!l.soon), place=id=>ALL_LESSONS.findIndex(l=>l.id===id);
-  const learn=new Map(ALL_CATS.filter(c=>c.learn).map(c=>[c.id,c.lesson]));
+  // the word bank: the topics the course puts in it (a lesson's word list and its words by default, words: true)
+  const learn=new Map(ALL_CATS.filter(c=>c.words??c.learn).map(c=>[c.id,c.lesson]));
   const groups=lessons.map(l=>({l,list:PHRASES.filter(p=>learn.get(p.cat)===l.id)}));
   const search=mark("vt-search wl-search","","input"); search.type="search"; search.placeholder="חיפוש: בעברית או בתעתיק"; search.value=wlQuery;
   search.setAttribute("aria-label","חיפוש מילה");

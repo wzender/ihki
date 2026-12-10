@@ -17,7 +17,8 @@ A topic: {"tid", "name", "kind" (KINDS), "ordered": bool} and either
       course dictionary) or in Hebrew letters ("tr", read as teacher texts are, words the dictionary lacks by rule); or
   "generator": {"name", "args"} with "ids": {key: id}: a conjugation table made from a word list (workbook.GENERATORS).
   and, by its kind and use, "story": {"voices": [...]}, "dialogue": {speaker: voice}, "write": {"task", "lines"},
-  "unit", "task".
+  "unit", "task", "word_bank": bool (in the word bank, מילים ופעלים ‣ מילים: a learn topic's words and a topic whose
+  unit is "מילה" are unless it says false; any other topic only when it says true; `in_word_bank`).
 An item's `id` is its phrase id: the page names a sentence by it and keeps the learner's scores on the device under it.
 Its `key` is what a recorded attempt names it by (with the topic). Both are fixed when the item is made and never
 reused, so editing or moving an item keeps its progress. Ids at or above ID_LIMIT are the teacher texts' (main.py),
@@ -273,6 +274,8 @@ def validate(doc: dict) -> None:
                 has_items = bool(topic.get("items")) or "generator" in topic
                 if kind in NO_ITEMS and has_items:
                     raise CourseError(f"{where}: לנושא מסוג {kind} אין פריטים משלו")
+                if "word_bank" in topic and (not isinstance(topic["word_bank"], bool) or kind in NO_ITEMS):
+                    raise CourseError(f"{where}: word_bank הוא true או false, ורק לנושא שיש בו פריטים")
                 if kind == "write" and not isinstance(topic.get("write"), dict):
                     raise CourseError(f"{where}: לנושא כתיבה חסרה המשימה")
                 if "generator" in topic:
@@ -289,8 +292,8 @@ def validate(doc: dict) -> None:
                     if not key or key in keys:
                         raise CourseError(f"{label}: מפתח חסר או כפול בנושא")
                     keys.add(key)
-                    if not str(item.get("he") or "").strip() or bool(item.get("ar")) == bool(item.get("tr")):
-                        raise CourseError(f"{label}: לכל פריט עברית, ובדיוק אחד מבין ערבית ותעתיק")
+                    if not str(item.get("he") or "").strip() or not (item.get("ar") or item.get("tr")):
+                        raise CourseError(f"{label}: לכל פריט עברית, וערבית או תעתיק (או שניהם)")
 
 
 # ---- compiling --------------------------------------------------------------------------------------------------
@@ -324,6 +327,14 @@ def compile_course(doc: dict) -> Compiled:
     return Compiled(levels, lessons, categories, phrases, guessed)
 
 
+def in_word_bank(topic: dict) -> bool:
+    """Whether a topic's items are in the word bank (מילים ופעלים ‣ מילים): its own word_bank when it says, else a
+    learn topic's and a topic of words' (unit "מילה")."""
+    if isinstance(topic.get("word_bank"), bool):
+        return topic["word_bank"] and topic.get("kind") not in NO_ITEMS
+    return topic.get("kind") == "learn" or topic.get("unit") == "מילה"
+
+
 def _category(cat: str, topic: dict, level: int, n: int, learn_tid: str | None) -> dict:
     kind = topic["kind"]
     out = {"id": cat, "name": topic["name"], "lesson": workbook.lesson_id(level, n)}
@@ -331,6 +342,8 @@ def _category(cat: str, topic: dict, level: int, n: int, learn_tid: str | None) 
         out["write"] = {"task": topic["write"]["task"], "lines": topic["write"]["lines"]}
     if kind == "learn":
         out["learn"] = True
+    if in_word_bank(topic):
+        out["words"] = True
     if kind == "match":
         if not learn_tid:
             raise CourseError(f"{cat}: למשחק ההתאמה אין נושא מילים חדשות בשיעור")
@@ -359,7 +372,7 @@ def _topic_phrases(cat: str, topic: dict) -> tuple[list[dict], list[str]]:
         return [{"id": ids[p["he"]], "key": p["he"], **p} for p in made], []
     items, guessed, written = [], [], []
     for item in topic.get("items") or []:
-        if item.get("ar"):
+        if item.get("ar") and not item.get("tr"):
             sentence = item["ar"]
             written.append(None)
         else:   # Arabic in Hebrew letters: read as a teacher text's line is, with a dialogue's speaker name cut first
@@ -368,6 +381,13 @@ def _topic_phrases(cat: str, topic: dict) -> tuple[list[dict], list[str]]:
             if m and speakers and m[1] in speakers:
                 tr = workbook.SPEAKER.sub("", tr)
             sentence, new = read_line(tr)
+            if item.get("ar"):   # both: the words as tr reads them, in the Arabic letters ar gives (عمّو, not عمّه)
+                letters = workbook.SPEAKER.sub("", item["ar"]).split() if m and speakers and m[1] in speakers \
+                    else item["ar"].split()
+                if len(letters) != len(sentence):
+                    raise CourseError(f"{cat} · {item['he']}: בתעתיק {len(sentence)} מילים ובערבית {len(letters)}; "
+                                      "כשנותנים את שניהם, כל מילה בתעתיק היא מילה אחת בערבית")
+                sentence = [(ar, word_tr, ipas) for ar, (_, word_tr, ipas) in zip(letters, sentence)]
             guessed += [w for w in new if w not in guessed]
             # shown as written: reading skips what is not a word ("/" between two forms, a dash), the line keeps it
             written.append(" ".join(tr.split()))
