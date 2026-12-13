@@ -54,6 +54,9 @@ def _key(cl: list[Cluster], points: bool = True) -> str:
     pe's: פִּינַא بينا is not פִינַא فينا) and shva.
     The article's vowel is one, hiriq or tsere."""
     def marks(k: int, letter: str, m: str) -> str:
+        # a dagesh doubles a letter as a shadda does (the transliteration writes a shadda, ّ; the dictionary has
+        # dageshes too), but on ב כ it is only how they sound, and on ו it is a vowel (וּ)
+        m = "".join(SHADDA if c == DAGESH and letter not in "ובכפ" else c for c in m)
         keep = {"\u05b7" if c == "\u05b8" else c for c in m if c != SHVA and (c != DAGESH or letter in "ופ")}   # פּ p, פ f
         if k == 0 and letter == "א" and "\u05b4" in keep:
             keep = keep - {"\u05b4"} | {"\u05b5"}

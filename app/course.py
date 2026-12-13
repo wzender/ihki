@@ -26,6 +26,7 @@ and the `reserved` ranges are the games' phrases, which stay in code.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from . import workbook
@@ -294,6 +295,28 @@ def validate(doc: dict) -> None:
                     keys.add(key)
                     if not str(item.get("he") or "").strip() or not (item.get("ar") or item.get("tr")):
                         raise CourseError(f"{label}: לכל פריט עברית, וערבית או תעתיק (או שניהם)")
+
+
+# ---- the transliteration's pointing: a dagesh only in בּ and כּ; a doubled letter takes a shadda (ّ) --------------
+
+_POINTED_LETTER = re.compile(r"([\u05d0-\u05ea])([\u0591-\u05c7\u0651]*)")
+DAGESH, SHADDA = "\u05bc", "\u0651"
+
+
+def shadda_for_dagesh(tr: str) -> str:
+    """The transliteration with each doubling dagesh written as the shadda it means (אֵ(ל)סּוּק → אֵ(ל)סّוּק): every
+    dagesh but those of ב כ (how they sound), of ו (the vowel וּ) and of פ (`pe_dagesh`). It reads the same."""
+    def one(m: re.Match) -> str:
+        letter, marks = m[1], m[2]
+        if DAGESH not in marks or letter in "בכךופף":
+            return m[0]
+        return letter + SHADDA + marks.replace(DAGESH, "").replace(SHADDA, "")
+    return _POINTED_LETTER.sub(one, tr)
+
+
+def pe_dagesh(tr: str) -> list[str]:
+    """The words of a transliteration with a dagesh in פ: Arabic has no p, so it is פ (ف) or ב (ب), never פּ."""
+    return [w for w in tr.split() if re.search("[פף][\u0591-\u05c7\u0651]*" + DAGESH, w)]
 
 
 # ---- compiling --------------------------------------------------------------------------------------------------

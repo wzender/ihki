@@ -5,6 +5,9 @@ with a Hebrew message when the change is not allowed or the course would no long
 is not touched. Operations (`op["op"]`), each naming the topic by its id (`cat`, e.g. "l1-say"):
   add_items {cat, items: [{he, ar | tr, he_say?}], at?}    new items, each a new id and a key (its Hebrew, numbered
                                                            when the topic has that key already), at `at` or at the end
+  normalize_dagesh {}                                       every transliteration of the course: a doubling dagesh
+                                                           becomes a shadda (only בּ כּ keep one); a פּ is listed, not
+                                                           changed (it is פ or ב)
   update_item {cat, id, he?, ar?, tr?, he_say?}            the item's text; its id and key stay, and so its progress.
                                                            tr and ar together: read from tr, its Arabic letters ar
   delete_items {cat, ids}                                   the items; their progress no longer counts
@@ -100,6 +103,11 @@ def _item_fields(raw: dict) -> dict:
         raise CourseError("לכל פריט צריך עברית")
     if not item.get("ar") and not item.get("tr"):
         raise CourseError(f"{item['he']}: כתבו את הערבית באותיות ערביות (ar), באותיות עבריות (tr), או בשתיהן")
+    if item.get("tr"):   # the transliteration's rule: a dagesh only in בּ and כּ, a doubled letter with a shadda
+        pe = course.pe_dagesh(item["tr"])
+        if pe:
+            raise CourseError(f"{item['he']}: בתעתיק אין דגש בפ' ({', '.join(pe)}): כתבו פ (ف) או ב (ب)")
+        item["tr"] = course.shadda_for_dagesh(item["tr"])
     return item
 
 
@@ -134,6 +142,7 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
     new = copy.deepcopy(doc)
     kind = op.get("op")
     cat = op.get("cat")
+    pe_left = None
     if kind == "add_items":
         _, topic = _find_topic(new, cat)
         items = _items_of(topic, cat)
@@ -382,11 +391,25 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
         if lv["lessons"]:
             raise CourseError(f"ב{lv['name']} יש שיעורים כתובים. מחקו אותם קודם")
         new["levels"].remove(lv)
+    elif kind == "normalize_dagesh":   # the whole course: each doubling dagesh in a transliteration becomes a shadda
+        left = []
+        for lv in new["levels"]:
+            for lesson in lv.get("lessons") or []:
+                for topic in lesson["topics"]:
+                    for item in topic.get("items") or []:
+                        if item.get("tr"):
+                            item["tr"] = course.shadda_for_dagesh(item["tr"])
+                            if course.pe_dagesh(item["tr"]):
+                                left.append({"cat": course.cat_of(lv["level"], lesson["n"], topic["tid"]),
+                                             "id": item["id"], "tr": item["tr"]})
+        pe_left = left
     else:
         raise CourseError(f"פעולה לא מוכרת: {kind}")
     compiled = course.compile_course(new)   # every change leaves a course that compiles, or is refused
     report = {"cat": cat, "items": [p for p in compiled.phrases if p["cat"] == cat],
               "guessed": compiled.guessed.get(cat, [])} if cat else {"cat": None, "items": [], "guessed": []}
+    if pe_left is not None:
+        report["pe_dagesh_left"] = pe_left
     return new, report
 
 

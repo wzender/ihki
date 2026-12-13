@@ -317,3 +317,27 @@ def test_a_topic_is_put_in_the_word_bank_or_taken_out_and_back_to_its_default(do
     assert course.in_word_bank(topic(worded, "l1-say"))
     with pytest.raises(CourseError, match="word_bank"):
         apply(doc, {"op": "update_topic", "cat": "l1-say", "word_bank": "yes"})
+
+
+def test_a_doubling_dagesh_is_written_as_a_shadda_and_a_pe_dagesh_is_refused(doc):
+    item = topic(doc, "l1-say")["items"][0]
+    new, _ = apply(doc, {"op": "update_item", "cat": "l1-say", "id": item["id"], "tr": "פִי אֵ(ל)סּוּק אַבּוּי"})
+    after = next(i for i in topic(new, "l1-say")["items"] if i["id"] == item["id"])
+    assert after["tr"] == "פִי אֵ(ל)סّוּק אַבּוּי"   # ס's dagesh is its doubling; בּ and וּ keep theirs
+    with pytest.raises(CourseError, match="אין דגש בפ"):
+        apply(doc, {"op": "update_item", "cat": "l1-say", "id": item["id"], "tr": "רַאס פִּינַא"})
+    # the whole course at once: every doubling dagesh becomes a shadda, a פּ is listed and left
+    say = topic(doc, "l1-say")["items"]
+    say[0]["tr"], say[1]["tr"] = "אֵ(ל)סּוּק", "רַאס פִּינַא"
+    say[0].pop("ar", None), say[1].pop("ar", None)
+    fixed, report = apply(doc, {"op": "normalize_dagesh"})
+    assert topic(fixed, "l1-say")["items"][0]["tr"] == "אֵ(ל)סّוּק"
+    assert [x["id"] for x in report["pe_dagesh_left"]] == [say[1]["id"]]
+    assert [i["id"] for i in diff(doc, fixed)["items_changed"]] == [say[0]["id"]]
+
+
+def test_the_reader_takes_a_shadda_where_the_dictionary_has_a_doubling_dagesh():
+    from app.texts import read_line
+    for written in ("אֵ(ל)סּוּבֵּרְמַרְכֵּת", "אֵ(ל)סّוּבֵּרְמַרְכֵּת"):
+        assert read_line(written)[0][0][0] == "السّوبرماركت"
+    assert read_line("רַאס פִינַא")[0][1][0] == "فينا"

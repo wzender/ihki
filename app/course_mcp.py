@@ -21,7 +21,7 @@ log = logging.getLogger("ihki.course_mcp")
 DRAFT_OPERATIONS = ("add_items", "update_item", "delete_items", "move_item", "replace_topic_items", "set_generator",
                     "add_topic", "update_topic", "delete_topic", "move_topic", "add_lesson", "add_level",
                     "update_level", "update_lesson", "delete_level", "add_edition", "delete_edition",
-                    "reorder_lessons", "move_lesson")
+                    "reorder_lessons", "move_lesson", "normalize_dagesh")
 OPERATIONS = DRAFT_OPERATIONS + ("add_word", "review_word")
 STALE = "הטיוטה השתנתה מאז שהשינוי הוכן. הכינו אותו מחדש"
 INVALID = "האישור אינו תקף, פג תוקף, שייך למשתמש אחר או כבר נוצל."
@@ -69,6 +69,9 @@ CHANGE_HELP = (
     "lesson to place `to`, from 0, among the level's written lessons); delete_level {level} (the last level of an edition, while it has no written lesson); "
     "add_word {word (Arabic letters), tr (Hebrew letters, pointed), meaning}; review_word {word, ipa: [readings]} "
     "(developers only: confirms an added word's pronunciation, e.g. {\"word\": \"عمّو\", \"ipa\": [\"ʕ a m m o\"]}). "
+    "The transliteration (tr) has a dagesh only in בּ and כּ: a doubled letter takes a shadda (ّ, e.g. אֵ(ל)סّוּק, "
+    "עַמّוֹ), never a dagesh, and a dagesh written in another letter is turned into a shadda (a פּ is refused: it is פ "
+    "or ב); normalize_dagesh {} does that to the whole course in one change, and lists any פּ left to fix. "
     "An item's Arabic is written in Arabic letters (ar), in Hebrew letters (tr), or both: with both, it is read "
     "from tr (its transliteration and pronunciation) and written in Arabic letters as ar gives it, word for word "
     "(the same number of words), with no need for the dictionary to have them; use both when the rules or the "
@@ -290,6 +293,9 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
                              {"number": None, "note": "אין עדיין טיוטה: השינוי ייצור אותה מהגרסה המפורסמת"},
                     "topic": report["cat"], "summary": _summary(effect), "effect": effect,
                     "items_after": [_item(p) for p in report["items"]], "guessed": report["guessed"],
+                    **({"pe_dagesh_left": report["pe_dagesh_left"],
+                        "pe_note": "בתעתיק אין דגש בפ': כל אחד מאלה הוא פ (ف) או ב (ب), ויש לתקן אותו ב-update_item"}
+                       if report.get("pe_dagesh_left") else {}),
                     "expires_in_seconds": ttl, "published": False}
         answer = await guarded(run)
         audit("prepare_course_change", current, "prepared" if answer.get("ok") else "refused")
