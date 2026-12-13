@@ -312,6 +312,30 @@ def checked_tr(ar: str, tr: str) -> str:
     return tr
 
 
+def taa_marbuta(ar: str, tr: str) -> str:
+    """A word that ends in ة ends in ה in Hebrew letters (חַארַה, סַיַّארַה), never in א (a teacher's note)."""
+    if not norm(ar).endswith("ه") or not TASHKEEL.sub("", ar.split("#")[0]).strip(PUNCT).endswith("ة"):
+        return tr
+    return re.sub("א([\u0591-\u05c7\u0651]*)(?=[" + re.escape(PUNCT) + "?]*$)", "ה\\1", tr)
+
+
+UNCLE_SIDE = (("خال", "(מצד אמא)"), ("عم", "(מצד אבא)"))   # خال، خالي، خالو / عمّ، عمّي، عمّو
+
+
+def uncle_side(ar: str, he: str) -> str:
+    """"דוד" says which uncle it is: خال is the mother's brother, عمّ the father's (a teacher's note)."""
+    if "דוד" not in he or "מצד" in he or "אח של" in he:
+        return he
+    w = norm(ar)
+    for pre in ("و", "ال"):
+        if w.startswith(pre + "خال") or w.startswith(pre + "عم"):
+            w = w[len(pre):]
+    for root, side in UNCLE_SIDE:
+        if w.startswith(root) and len(w) <= len(root) + 2:
+            return f"{he} {side}"
+    return he
+
+
 def letters(text: str) -> str:
     """Arabic as the student said it (what a recognizer wrote, in Arabic letters) in Hebrew letters, as the course writes
     it: a word the course has (with a prefix such as و or ال, or without) as the course spells it, any other letter by
@@ -455,7 +479,7 @@ of the course (شو، وين، كيف، قدّيش، بدّي، كتير، هل�
 
 Arabic in Hebrew letters ("Hebrew letters" below) is written exactly as the course writes it, as in the lesson lines
 below: pointed Hebrew; ח' for خ, ע' for غ, ג' for ج, דֿ (ד with a rafe above, no geresh: בֵּידַֿה, בֵּידֿ) for ض, ט' for ظ, ת' for ث; ح is ח, ع is ע, ص is צ, ط is ט,
-ق is ק; a hyphen before a pronoun suffix (אִסְמַ-כּ, חַאלֵ-כּ, עִנְד-י). A dagesh only in בּ and כּ (and the vowel וּ),
+ق is ק; ة at the end of a word is ה, never א (חַארַה, סַיַّארַה); a hyphen before a pronoun suffix (אִסְמַ-כּ, חַאלֵ-כּ, עִנְד-י). A dagesh only in בּ and כּ (and the vowel וּ),
 never in any other letter: a doubled letter takes the shadda ّ after it (חַמّוּדִי, אֵ(ל)סّוּק, אַיّוּבּ), never a dagesh.
 
 Every answer has these fields:
@@ -463,7 +487,8 @@ Every answer has these fields:
   and all: do not correct it here (corrections go in fix_*). Empty when there is no student message yet.
 - words: your message, word by word in order. For each word: ar (the word in Arabic script, as the course writes it,
   no vowel signs except shadda ّ), tr (the word in Hebrew letters, with the punctuation that follows it, e.g. "חַאלַ-כּ?"),
-  he (its meaning here in Hebrew, one to three words), name (true only for a person's or a place's name).
+  he (its meaning here in Hebrew, one to three words; an uncle says whose brother he is: خال "דוד (מצד אמא)",
+  عمّ "דוד (מצד אבא)", and so in your Hebrew translation too), name (true only for a person's or a place's name).
 - he: a natural Hebrew translation of your whole message.
 - fix_ar, fix_tr, fix_note: only for a clear mistake in the student's last sentence: a wrong verb form, gender or
   person, a wrong word, or Modern Standard Arabic or Hebrew where the dialect has its own word (ثلاثون for تلاتين).
@@ -717,8 +742,9 @@ class Tutor:
                 else:   # the word in Hebrew letters, and another glued to it in Arabic (צַאחְבּ-יسؤال?)
                     tr = tidy_tr(tr)
             else:
-                tr = checked_tr(ar, tr)
-            words.append({"ar": ar, "tr": tr, "he": w["he"].strip(), "new": not w["name"] and not is_known(ar, forms)})
+                tr = taa_marbuta(ar, checked_tr(ar, tr))
+            words.append({"ar": ar, "tr": tr, "he": uncle_side(ar, w["he"].strip()),
+                          "new": not w["name"] and not is_known(ar, forms)})
         return {"ar": " ".join(w["ar"] for w in words), "tr": " ".join(w["tr"] for w in words),
                 "he": data["he"].strip(), "words": [{k: w[k] for k in ("tr", "he", "new")} for w in words]}
 

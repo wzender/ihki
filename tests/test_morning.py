@@ -143,3 +143,13 @@ def test_the_tutor_asks_only_what_the_student_can_answer_with_forms_they_learnt(
     prompt = system_prompt(BY_ID["l1"], "m")
     assert "ask only what the student can answer" in prompt and "شو اكل الدّكتور؟" in prompt
     assert 'never ask what the student did' in prompt
+
+
+def test_the_tutors_words_end_ة_in_ה_and_say_which_uncle():
+    from app.tutor import taa_marbuta, uncle_side
+    assert taa_marbuta("الحارة", "אֵלְחַארַא.") == "אֵלְחַארַה." and taa_marbuta("حارة", "חַארַא") == "חַארַה"
+    assert taa_marbuta("انا", "אַנַא") == "אַנַא"   # an alef that is an alef stays
+    assert uncle_side("خالي", "דודי") == "דודי (מצד אמא)" and uncle_side("عمّك", "דודך") == "דודך (מצד אבא)"
+    assert uncle_side("خالي", "דודי (מצד אמא)") == "דודי (מצד אמא)" and uncle_side("خالد", "חאלד") == "חאלד"
+    prompt = system_prompt(BY_ID["l1"], "m")
+    assert "never א (חַארַה" in prompt and "דוד (מצד אמא)" in prompt
