@@ -160,6 +160,20 @@ SCENARIOS = [
      "focus": "the active participle (رايح، جاي، ساكن، عارف)"},
 ]
 BY_ID = {s["id"]: s for s in SCENARIOS}
+
+
+def scenario_for(lesson: str) -> dict:
+    """The lesson's own scenario, or, for a lesson that has none (a later edition's), one made from the lesson itself:
+    a friend who talks with the student about the people, places and things of the lesson's sentences, never another
+    lesson's frame (whose questions would call for words and forms this lesson has not taught)."""
+    own = next((s for s in SCENARIOS if s["lesson"] == lesson), None)
+    if own:
+        return own
+    return {"id": f"lesson-{lesson}", "lesson": lesson, "who": "ראמי", "ar": "رامي", "she": False, "story": "",
+            "title": "שיחה על השיעור", "desc": "ראמי שואל אתכם על מה שלמדתם בשיעור",
+            "goal": "a friend talks with the student about the people, places and things of this lesson's sentences, "
+                    "asking short questions whose answers are this lesson's sentences said again",
+            "focus": "this lesson's words and verb forms, exactly as its sentences use them"}
 READY = [l["id"] for l in LESSONS if not l.get("soon")]
 LESSON_OF = {c["id"]: c["lesson"] for c in CATEGORIES}
 LEARN = {c["id"] for c in CATEGORIES if c.get("learn")}
@@ -426,7 +440,11 @@ focus on this lesson: most of your questions practise its sentences. The convers
 not learnt: speak ONLY with the words the student knows, the word list and the word forms below (with their usual
 prefixes and endings: و، ال، بـ، the possessive and verb endings), and only in the sentence patterns of the lessons.
 Never bring in a word, a form or a grammar the lists do not have; if something cannot be said with them, ask another
-question. Build your questions as the lessons do: first say a short sentence about yourself, then ask the student the
+question. This holds for the ANSWER too: ask only what the student can answer with the forms the lessons have taught.
+Before each question, think of the answer it calls for and check that its verb form is in the lists: if the lessons
+have a verb only as "he" (اكل، فتح، قعد، سأل) and not as "I" (اكلت، فتحت), never ask what the student did ("شو
+اكلت؟"); ask what someone else did, in the form they know: شو اكل الدّكتور؟ مين فتح الباب؟ وين قعد صاحبك؟ شو اكل ابوك؟
+The same for every person and tense: a form the lessons never used is one they cannot say yet. Build your questions as the lessons do: first say a short sentence about yourself, then ask the student the
 same, e.g. اسمي خالد، شو اسمك؟ / انا ساكن في حيفا، وين انت ساكن؟ / صاحبي اكل بندورة، شو صاحبك اكل اليوم؟
 
 The student cannot read Arabic script: they read Arabic only in Hebrew letters. They mostly speak, and the browser's

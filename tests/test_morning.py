@@ -126,3 +126,20 @@ def test_the_morning_teacher_says_the_mistake_and_asks_for_it_again(monkeypatch)
     assert spoken(role_play, 1) == "احنا اكلنا شاورما. شو اكلتو؟"   # a scenario's character: the right sentence alone
     prompt = system_prompt(morning.scenario(morning.plan([], [])), "m")
     assert "TEACHER, not their friend" in prompt and "IN ARABIC" in prompt and "never Hebrew" in prompt
+
+
+def test_a_lesson_without_its_own_scenario_gets_one_made_from_it_not_another_lessons(monkeypatch):
+    from app import tutor
+    monkeypatch.setattr(tutor, "SCENARIOS", [s for s in tutor.SCENARIOS if s["lesson"] != "2"])
+    p = morning.plan([], [], "2")
+    assert p["lesson"] == "2" and p["base"] == "lesson-2" and p["who"] == "ראמי"
+    sc = morning.scenario(p)
+    assert sc["lesson"] == "2" and "this lesson's words" in sc["focus"]   # not lesson 1's (مين، وين، ليش...)
+    assert "about what their lessons have taught" in sc["goal"]
+    assert tutor.scenario_for("1")["id"] == "l1"
+
+
+def test_the_tutor_asks_only_what_the_student_can_answer_with_forms_they_learnt():
+    prompt = system_prompt(BY_ID["l1"], "m")
+    assert "ask only what the student can answer" in prompt and "شو اكل الدّكتور؟" in prompt
+    assert 'never ask what the student did' in prompt

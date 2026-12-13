@@ -97,8 +97,7 @@ def memory(chats: list[dict]) -> dict:
 def plan(attempts: list[dict], chats: list[dict], lesson: str | None = None) -> dict:
     """The day's plan: the lesson, the character (that lesson's scenario), and what the talk practises."""
     at = current_lesson(lesson, attempts)
-    sc = next((s for s in tutor.SCENARIOS if s["lesson"] == at), None) or \
-        next((s for s in tutor.SCENARIOS if s["lesson"] in {l["id"] for l in LESSONS}), tutor.SCENARIOS[0])
+    sc = tutor.scenario_for(at)   # the lesson's own, or one made from it: never another lesson's frame
     mem = memory(chats)
     return {"lesson": at, "base": sc["id"], "who": sc["who"], "ar": sc["ar"], "she": bool(sc["she"]),
             "weak": weak_sentences(attempts, at), "fixes": mem["fixes"], "new": new_words(attempts, at),
@@ -116,7 +115,7 @@ def shown(p: dict) -> dict:
 def scenario(p: dict) -> dict:
     """The plan as a scenario for tutor.system_prompt: the character of the student's lesson, meeting them for the
     day's talk, with what to practise woven into it."""
-    base = tutor.BY_ID[p["base"]]
+    base = tutor.BY_ID.get(p["base"]) or tutor.scenario_for(p["lesson"])
     she = "she" if p["she"] else "he"
     lines = lambda xs: "\n".join(f"- {x['ar']} | {x['tr']} | {x['he']}" for x in xs) or "- (none)"
     fixes = "\n".join(f"- they said \"{f['said']}\"; right: {f['ar']} | {f['tr']} ({f['note']})" for f in p["fixes"]) or "- (none)"
@@ -125,8 +124,8 @@ def scenario(p: dict) -> dict:
     extra = f"""THIS IS THE STUDENT'S MORNING LESSON WITH YOU: you are their Arabic TEACHER, not their friend. You know them and
 you are kind, but demanding: the point is that they speak correctly. They mostly listen and speak (often without looking
 at the screen), so everything that matters must be in what you say. Open by greeting them for the morning and, if they
-told you something about themselves before (below), ask about it (their family, work, plans); never invent facts about
-them. Then, one at a time and woven naturally into the
+told you something about themselves before (below), ask about it, as far as the words and forms they have learnt
+allow (never a word or a verb form their lessons have not had); never invent facts about them. Then, one at a time and woven naturally into the
 conversation, practise:
 1. These sentences they find hard to say (from their practice): ask questions whose natural answer uses them, and
    when they say one right, praise it in one word.
@@ -157,6 +156,6 @@ What you told them at the end of earlier talks:
     return {"id": ID, "lesson": p["lesson"], "who": p["who"], "ar": p["ar"], "she": p["she"], "story": base["story"],
             "title": "השיחה היומית", "desc": "שיחה יומית עם מורה שמכיר אתכם",
             "goal": f"{p['ar']}, the student's Arabic teacher, gives them their morning speaking lesson: {she} talks with "
-                    f"them about their life and their day, makes them practise what they find hard and a few words of "
+                    f"them about what their lessons have taught, makes them practise what they find hard and a few words of "
                     f"their lesson, and corrects every mistake",
             "focus": base["focus"], "extra": extra}
