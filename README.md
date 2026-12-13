@@ -654,6 +654,14 @@ create unique index library_sections_sibling_name on public.library_sections (co
 notify pgrst, 'reload schema';
 ```
 
+Library videos are deleted softly through `prepare_library_video_delete` / `publish_library_video_delete` (and restored with `prepare_library_video_restore` / `publish_library_video_restore`): the row stays with `deleted_at` and `deleted_by`, and is hidden from every listing and from learners. The `library` table needs these columns once:
+
+```sql
+alter table public.library add column if not exists deleted_at timestamptz;
+alter table public.library add column if not exists deleted_by text;
+notify pgrst, 'reload schema';
+```
+
 A video stands in the section named in the `level` column of `library`. A video can stand in any section, also one that has sub-sections (the `holds_videos` column is no longer used). A class, tier or account that has a section also has all its sub-sections; permissions are never set per sub-section, because the `valid_entitlements` constraint lists only the seeded sections.
 
 For the video to play inside the page, its Vimeo privacy setting has to allow embedding (on this site's domain, or anywhere); a YouTube video has to allow embedding too (it does unless its owner turned that off), and plays from `youtube-nocookie.com`.

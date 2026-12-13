@@ -1,5 +1,5 @@
 """Editing the digital library after it is made: renaming a section, moving one under another parent, deleting an empty
-one, and moving a video to another section.
+one, moving a video to another section, and deleting library videos (softly: deleted_at) and restoring them.
 
 Each operation is a plan and an application. A plan reads the sections, the videos and the classes, changes nothing, and
 returns an exact preview (full path before and after, what is carried along, who gains or loses access) with a `state`:
@@ -19,7 +19,9 @@ from .access import TIER_NAMES, TIERS, class_sections, effective_features, featu
 from .auth import AuthUnavailable, ClassConflict
 from .library import ENTITLEMENT_PREFIX, LibraryError, LibraryUnavailable, Tree, MAX_DEPTH
 
-OPERATIONS = ("rename_library_section", "move_library_section", "delete_library_section", "move_library_video")
+OPERATIONS = ("rename_library_section", "move_library_section", "delete_library_section", "move_library_video",
+              "delete_library_videos", "restore_library_videos")
+MAX_VIDEOS_AT_ONCE = 50
 
 
 def _context(auth) -> tuple[Tree, list[dict], list[dict]]:
@@ -236,10 +238,156 @@ def plan_move_video(auth, video_id: object, destination: object) -> dict:
     return plan
 
 
+def _video_ids(video_ids: object) -> list[int]:
+    ids = [video_ids] if isinstance(video_ids, int) and not isinstance(video_ids, bool) else video_ids
+    if not isinstance(ids, list) or not ids:
+        raise LibraryError("כתבו את מספרי הסרטונים (video_ids), כמו ש-list_library_videos מחזיר")
+    if any(not isinstance(i, int) or isinstance(i, bool) or i <= 0 for i in ids):
+        raise LibraryError("מספר סרטון אינו תקין: " + ", ".join(str(i) for i in ids
+                                                              if not isinstance(i, int) or isinstance(i, bool) or i <= 0))
+    if len(set(ids)) != len(ids):
+        raise LibraryError("סרטון מופיע ברשימה יותר מפעם אחת")
+    if len(ids) > MAX_VIDEOS_AT_ONCE:
+        raise LibraryError(f"אפשר עד {MAX_VIDEOS_AT_ONCE} סרטונים בבת אחת")
+    return ids
+
+
+def _need_deleted_at(rows: list[dict]) -> None:
+    if rows and "deleted_at" not in rows[0]:
+        raise LibraryUnavailable("כדי למחוק סרטונים מהספרייה (מחיקה שאפשר לשחזר) צריך להוסיף עמודה לטבלה. הריצו "
+                                 "ב-SQL Editor של Supabase: " + library.MIGRATE_LIBRARY_VIDEOS)
+
+
+def _class_view(tree: Tree, classes: list[dict], section: str) -> list[dict]:
+    """The classes that see a section: those its own or a section above it is assigned to."""
+    out = []
+    for c in classes:
+        if section in set(tree.visible({ENTITLEMENT_PREFIX + s for s in class_sections(c)})):
+            out.append({"id": c.get("id"), "name": c.get("name"), "students": len(c.get("emails") or [])})
+    return out
+
+
+def _outside(auth, url: str) -> dict[str, Any]:
+    """Where the same link is used outside the library (reported only, never touched): daily videos, lesson videos
+    and lesson texts (a transcript's video)."""
+    def read(fn):
+        try:
+            return list(fn() or [])
+        except (AuthUnavailable, AttributeError, TypeError):
+            return []
+    dailies = read(lambda: auth.level_videos("dailies", fresh=True))
+    lessons = read(lambda: auth.videos(True))
+    texts = read(lambda: auth.texts(True))
+    return {"daily_videos": [{"id": v.get("id"), "level": v.get("level"), "title": v.get("title")}
+                             for v in dailies if v.get("url") == url],
+            "lesson_videos": [{"id": v.get("id"), "lesson": v.get("lesson"), "title": v.get("title")}
+                              for v in lessons if v.get("url") == url],
+            "lesson_texts": [{"id": t.get("id"), "lesson": t.get("lesson"), "title": t.get("title")}
+                             for t in texts if t.get("video") == url]}
+
+
+def plan_delete_videos(auth, video_ids: object) -> dict:
+    ids = _video_ids(video_ids)
+    tree, videos, classes = _context(auth)
+    everything = library.all_rows(auth)
+    by_id = {v["id"]: v for v in videos}
+    gone = [i for i in ids if i not in by_id and any(r.get("id") == i and r.get("deleted_at") for r in everything)]
+    missing = [i for i in ids if i not in by_id and i not in gone]
+    if gone or missing:
+        why = ([f"לא קיימים בספרייה: {', '.join(map(str, missing))}"] if missing else []) + \
+              ([f"כבר נמחקו: {', '.join(map(str, gone))}"] if gone else [])
+        raise LibraryError("; ".join(why) + ". לא נמחק דבר: הכינו את הבקשה מחדש עם מספרים מ-list_library_videos.")
+    _need_deleted_at(everything)
+    places: dict[str, list[int]] = {}
+    for v in videos:
+        places.setdefault(tree.section_of(v), []).append(v["id"])
+    shown, losing = [], {}
+    for i in ids:
+        v = by_id[i]
+        sid = tree.section_of(v)
+        copies = [{"id": o["id"], "section": tree.section_of(o), "section_name": tree.label(tree.section_of(o)),
+                   **({"also_deleted_now": True} if o["id"] in ids else {})}
+                  for o in videos if o["url"] == v["url"] and o["id"] != i]
+        stays = [c for c in copies if not c.get("also_deleted_now")]
+        sees = _class_view(tree, classes, sid)
+        for c in sees:
+            losing.setdefault(c["id"], {**c, "loses": []})["loses"].append(v["title"])
+        shown.append({"id": i, "title": v["title"], "url": v["url"], "section": sid, "section_name": tree.label(sid),
+                      "position": places[sid].index(i) + 1, "classes_that_stop_seeing_it": sees,
+                      "other_copies_in_library": copies,
+                      **({"only_copy": True, "copies_note": "זה העותק היחיד של הסרטון בספרייה"} if not stays else {}),
+                      "used_outside_library": _outside(auth, v["url"])})
+    sections = list(dict.fromkeys(v["section"] for v in shown))
+    plan = {"operation": "delete_library_videos", "args": {"video_ids": ids}, "video_ids": ids,
+            "before": ", ".join(f"{v['id']} ({v['title']})" for v in shown), "videos": shown,
+            "videos_affected": len(ids), "classes_losing_videos": list(losing.values()),
+            "tiers_that_see_every_section": _tiers(auth),
+            "positions": "שאר הסרטונים בכל מדור מתקדמים למלא את המקום, בלי חורים",
+            "soft_delete": "הסרטון מוסתר מהספרייה ומהאפליקציה; השורה נשמרת ואפשר לשחזר אותו (prepare_library_video_restore)",
+            "not_touched": "סרטונים יומיים, סרטוני שיעור וטקסטים של שיעור עם אותו קישור נשארים כמו שהם"}
+    plan["state"] = {**_fingerprint(tree, videos, sections, sections), "classes": plan["classes_losing_videos"],
+                     "copies": sorted((v["id"], o["id"]) for v in shown for o in v["other_copies_in_library"])}
+    return plan
+
+
+def plan_restore_videos(auth, video_ids: object) -> dict:
+    ids = _video_ids(video_ids)
+    tree, videos, classes = _context(auth)
+    everything = {r["id"]: r for r in library.all_rows(auth)}
+    live = {v["id"] for v in videos}
+    missing = [i for i in ids if i not in everything]
+    standing = [i for i in ids if i in live]
+    if missing or standing:
+        why = ([f"לא קיימים: {', '.join(map(str, missing))}"] if missing else []) + \
+              ([f"לא נמחקו (הם בספרייה): {', '.join(map(str, standing))}"] if standing else [])
+        raise LibraryError("; ".join(why) + ". לא שוחזר דבר.")
+    shown, counts = [], {}
+    for i in ids:
+        v = everything[i]
+        sid = tree.section_of(v)
+        if sid not in tree.holders():
+            raise LibraryError(f"המדור של סרטון {i} ({v.get('title')}) כבר לא קיים או לא מקבל סרטונים. לא שוחזר דבר.")
+        if any(o["url"] == v["url"] and tree.section_of(o) == sid for o in videos) or \
+                any(everything[j]["url"] == v["url"] and tree.section_of(everything[j]) == sid for j in ids if j < i):
+            raise LibraryError(f"במדור {tree.label(sid)} כבר יש סרטון עם הקישור של סרטון {i}. לא שוחזר דבר.")
+        counts[sid] = counts.get(sid, sum(1 for o in videos if tree.section_of(o) == sid)) + 1
+        shown.append({"id": i, "title": v["title"], "url": v["url"], "section": sid, "section_name": tree.label(sid),
+                      "position": counts[sid], "deleted_at": v.get("deleted_at"),
+                      "classes_that_see_it_again": _class_view(tree, classes, sid)})
+    sections = list(dict.fromkeys(v["section"] for v in shown))
+    plan = {"operation": "restore_library_videos", "args": {"video_ids": ids}, "video_ids": ids,
+            "before": ", ".join(f"{v['id']} ({v['title']})" for v in shown), "videos": shown,
+            "videos_affected": len(ids), "positions": "כל סרטון משוחזר חוזר לסוף המדור שלו",
+            "tiers_that_see_every_section": _tiers(auth)}
+    plan["state"] = {**_fingerprint(tree, videos, sections, sections),
+                     "restoring": sorted((v["id"], v["section"], v["url"]) for v in shown)}
+    return plan
+
+
 PLANNERS = {"rename_library_section": lambda auth, a: plan_rename(auth, a["section"], a["name"]),
             "move_library_section": lambda auth, a: plan_move_section(auth, a["section"], a["new_parent"]),
             "delete_library_section": lambda auth, a: plan_delete(auth, a["section"]),
-            "move_library_video": lambda auth, a: plan_move_video(auth, a["video_id"], a["section"])}
+            "move_library_video": lambda auth, a: plan_move_video(auth, a["video_id"], a["section"]),
+            "delete_library_videos": lambda auth, a: plan_delete_videos(auth, a["video_ids"]),
+            "restore_library_videos": lambda auth, a: plan_restore_videos(auth, a["video_ids"])}
+
+
+def _apply_videos(auth, plan: dict, by: str) -> dict[str, Any]:
+    """Marks the plan's videos deleted (or restored), then numbers each touched section's videos again from the first:
+    a deleted video leaves no hole, a restored one goes last."""
+    from datetime import datetime, timezone
+    deleting = plan["operation"] == "delete_library_videos"
+    stamp = datetime.now(timezone.utc).isoformat()
+    for i in plan["video_ids"]:
+        auth.mark_level_video_deleted("library", i, stamp if deleting else None, by if deleting else None)
+    tree, remaining = library.tree(), library.rows(auth, fresh=True)
+    for sid in dict.fromkeys(v["section"] for v in plan["videos"]):
+        there = [v["id"] for v in remaining if tree.section_of(v) == sid and v["id"] not in plan["video_ids"]]
+        back = [] if deleting else [v["id"] for v in plan["videos"] if v["section"] == sid]
+        if hasattr(auth, "order_level_videos") and (there or back):
+            auth.order_level_videos("library", [*there, *back])
+    return {"video_ids": plan["video_ids"], "deleted" if deleting else "restored": len(plan["video_ids"]),
+            "videos": [{"id": v["id"], "title": v["title"], "section_name": v["section_name"]} for v in plan["videos"]]}
 
 
 def apply(auth, plan: dict, by: str) -> dict[str, Any]:
@@ -257,6 +405,8 @@ def apply(auth, plan: dict, by: str) -> dict[str, Any]:
         raise changed
     op, sid = plan["operation"], plan.get("section")
     try:
+        if op in ("delete_library_videos", "restore_library_videos"):
+            return _apply_videos(auth, plan, by)
         if op == "move_library_video":
             library.move(auth, plan["video_id"], plan["section"], last=True)
             return {"video_id": plan["video_id"], "title": plan["title"], "section": plan["section"],

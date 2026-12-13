@@ -36,9 +36,10 @@ class LibraryAuth:
         self.class_rows = []
         self.events = []
 
-    def level_videos(self, table, fresh=False):
+    def level_videos(self, table, fresh=False, include_deleted=False):
         assert table in {"library", "dailies"}
-        return list(self.library_videos if table == "library" else self.daily_videos)
+        rows = self.library_videos if table == "library" else self.daily_videos
+        return [v for v in rows if include_deleted or not v.get("deleted_at")]
 
     def videos(self, fresh=False):
         return []
@@ -137,7 +138,7 @@ def test_narrow_tools_are_discoverable():
     assert [tool.name for tool in tools] == [
         "list_library_sections", "list_library_videos", "prepare_library_video", "prepare_library_videos",
         "publish_library_video", "publish_library_videos", "prepare_library_section", "publish_library_section",
-        "prepare_library_section_rename", "publish_library_section_rename", "prepare_library_section_move", "publish_library_section_move", "prepare_library_section_delete", "publish_library_section_delete", "prepare_library_video_move", "publish_library_video_move",
+        "prepare_library_section_rename", "publish_library_section_rename", "prepare_library_section_move", "publish_library_section_move", "prepare_library_section_delete", "publish_library_section_delete", "prepare_library_video_move", "publish_library_video_move", "prepare_library_video_delete", "publish_library_video_delete", "prepare_library_video_restore", "publish_library_video_restore",
             "rename_library_video",
         "list_classes", "list_class_content_collections", "get_class_content_access",
         "prepare_class_change", "publish_class_change",
@@ -868,7 +869,7 @@ def test_streamable_http_initializes_and_discovers_tools(monkeypatch):
     assert [tool["name"] for tool in discovered.json()["result"]["tools"]] == [
         "list_library_sections", "list_library_videos", "prepare_library_video", "prepare_library_videos",
         "publish_library_video", "publish_library_videos", "prepare_library_section", "publish_library_section",
-        "prepare_library_section_rename", "publish_library_section_rename", "prepare_library_section_move", "publish_library_section_move", "prepare_library_section_delete", "publish_library_section_delete", "prepare_library_video_move", "publish_library_video_move",
+        "prepare_library_section_rename", "publish_library_section_rename", "prepare_library_section_move", "publish_library_section_move", "prepare_library_section_delete", "publish_library_section_delete", "prepare_library_video_move", "publish_library_video_move", "prepare_library_video_delete", "publish_library_video_delete", "prepare_library_video_restore", "publish_library_video_restore",
         "rename_library_video",
         "list_classes", "list_class_content_collections", "get_class_content_access",
         "prepare_class_change", "publish_class_change",

@@ -445,3 +445,195 @@ def test_the_learner_api_shows_renamed_and_moved_sections_and_their_videos(monke
     assert [c["id"] for c in nitmaran["children"]] == [sub]
     assert seen["visible"] == ["d1"]   # the class has d1 only: the sub-section moved away from it
     assert sorted(v["id"] for v in seen["library"]) == [1, 2]   # the old d1 videos stay visible
+
+
+# ---- deleting videos (softly) and restoring them ------------------------------------------------------------------
+
+class DeleteAuth(EditAuth):
+    """The library with a deleted_at column, and the same links used outside it."""
+
+    def __init__(self, classes=None):
+        super().__init__(classes)
+        for v in self.library_videos:
+            v["deleted_at"] = None
+        self.library_videos += [
+            {"id": 5, "level": "d1", "title": "שלב א שני", "url": "https://youtu.be/fffffffffff", "deleted_at": None},
+            {"id": 6, "level": "village", "title": "כפר העתק", "url": "https://youtu.be/ccccccccccc", "deleted_at": None}]
+        self.daily_videos = [{"id": 70, "level": "1", "title": "יומי", "url": "https://youtu.be/ccccccccccc"}]
+        self.lesson_videos = [{"id": 80, "lesson": "2", "title": "בשיעור", "url": "https://youtu.be/ccccccccccc"}]
+        self.lesson_texts = [{"id": 90, "lesson": "3", "title": "תמליל", "video": "https://youtu.be/ccccccccccc"}]
+
+    def videos(self, fresh=False):
+        return list(self.lesson_videos)
+
+    def texts(self, fresh=False):
+        return list(self.lesson_texts)
+
+    def mark_level_video_deleted(self, table, item_id, deleted_at, by):
+        row = next((v for v in self.library_videos if v["id"] == item_id), None)
+        if row is None:
+            raise KeyError(item_id)
+        row.update(deleted_at=deleted_at, deleted_by=by)
+        self.writes.append(("video", item_id, deleted_at is not None))
+
+
+@pytest.fixture
+def lib():
+    auth = DeleteAuth()
+    server, _ = connector(auth, actor=MANAGER)
+    return auth, server
+
+
+def listed(server, section=None):
+    return [(v["id"], v["position"]) for v in call(server, "list_library_videos")["videos"]
+            if section is None or v["section"] == section]
+
+
+def test_one_video_is_deleted_softly_and_the_others_in_its_section_close_up(lib):
+    auth, server = lib
+    assert listed(server, "d1") == [(1, 1), (2, 2), (5, 3)]
+    prepared, published = edit(server, "library_video_delete", {"video_ids": [2]})
+    shown = prepared["preview"]["videos"][0]
+    assert (shown["id"], shown["title"], shown["section_name"], shown["position"]) == (2, "שלב א", "מערכת דיגיטלית · שלב א", 2)
+    assert {c["name"] for c in shown["classes_that_stop_seeing_it"]} == {"כיתת שלב א", "כיתת המערכת"}
+    assert shown["other_copies_in_library"] == [{"id": 6, "section": "village", "section_name": "טיולים בכפר"}]
+    assert "only_copy" not in shown
+    assert shown["used_outside_library"] == {"daily_videos": [{"id": 70, "level": "1", "title": "יומי"}],
+                                             "lesson_videos": [{"id": 80, "lesson": "2", "title": "בשיעור"}],
+                                             "lesson_texts": [{"id": 90, "lesson": "3", "title": "תמליל"}]}
+    assert published["deleted"] == 1
+    row = next(v for v in auth.library_videos if v["id"] == 2)
+    assert row["deleted_at"] and row["deleted_by"] == MANAGER["email"]   # the row stays: it can be restored
+    assert listed(server, "d1") == [(1, 1), (5, 2)]
+    assert [v["ord"] for v in auth.library_videos if v["id"] in (1, 5)] == [0, 1]
+    # the same link outside the library is not touched
+    assert auth.daily_videos[0]["url"].endswith("ccccccccccc") and len(auth.lesson_videos) == 1
+
+
+def test_several_videos_are_deleted_at_once_and_an_only_copy_says_so(lib):
+    auth, server = lib
+    prepared, _ = edit(server, "library_video_delete", {"video_ids": [3, 5]})
+    shown = {v["id"]: v for v in prepared["preview"]["videos"]}
+    assert shown[3]["only_copy"] and shown[3]["copies_note"] == "זה העותק היחיד של הסרטון בספרייה"
+    assert shown[3]["used_outside_library"] == {"daily_videos": [], "lesson_videos": [], "lesson_texts": []}
+    assert shown[3]["section_name"] == "טיולים בכפר" and shown[3]["position"] == 1
+    assert {v["id"] for v in call(server, "list_library_videos")["videos"]} == {1, 2, 4, 6}
+    assert listed(server, "village") == [(4, 1), (6, 2)]
+    # two copies of one link deleted together: neither stays, so it is the only copy
+    both, _ = edit(server, "library_video_delete", {"video_ids": [2, 6]})
+    two = {v["id"]: v for v in both["preview"]["videos"]}
+    assert two[2]["other_copies_in_library"][0]["also_deleted_now"] and two[2]["only_copy"]
+
+
+def test_a_missing_or_deleted_id_refuses_the_whole_request(lib):
+    auth, server = lib
+    for ids, says in (([2, 99], "לא קיימים בספרייה: 99"), ([], "video_ids"), ([2, 2], "יותר מפעם"), ([0], "אינו תקין")):
+        no = call(server, "prepare_library_video_delete", {"video_ids": ids})
+        assert no["ok"] is False and says in no["error"], no
+    edit(server, "library_video_delete", {"video_ids": [3]})
+    again = call(server, "prepare_library_video_delete", {"video_ids": [3, 4]})
+    assert again["ok"] is False and "כבר נמחקו: 3" in again["error"]
+    assert not next(v for v in auth.library_videos if v["id"] == 4)["deleted_at"]
+
+
+def test_a_delete_approval_expires_is_single_use_and_the_managers_own():
+    clock, auth = Clock(), DeleteAuth()
+    server, _ = connector(auth, clock, actor=MANAGER)
+    first = call(server, "prepare_library_video_delete", {"video_ids": [3, 4]})
+    other, _ = connector(auth, clock, actor=OTHER_MANAGER)
+    assert call(other, "publish_library_video_delete", {"approval_id": first["approval_id"]})["ok"] is False
+    assert all(not v["deleted_at"] for v in auth.library_videos)
+    late = call(server, "prepare_library_video_delete", {"video_ids": [3]})
+    clock.now += 601
+    expired = call(server, "publish_library_video_delete", {"approval_id": late["approval_id"]})
+    assert expired["ok"] is False and "פג תוקף" in expired["error"]
+    assert all(not v["deleted_at"] for v in auth.library_videos)
+    fresh = call(server, "prepare_library_video_delete", {"video_ids": [3]})
+    assert call(server, "publish_library_video_delete", {"approval_id": fresh["approval_id"]})["ok"]
+    reused = call(server, "publish_library_video_delete", {"approval_id": fresh["approval_id"]})
+    assert reused["ok"] is False and "כבר נוצל" in reused["error"]
+    # an approval of a move is not one of a delete
+    move = call(server, "prepare_library_video_move", {"video_id": 4, "section": "d1"})
+    assert call(server, "publish_library_video_delete", {"approval_id": move["approval_id"]})["ok"] is False
+    student, _ = connector(auth, actor=NOT_A_MANAGER)
+    assert call(student, "prepare_library_video_delete", {"video_ids": [4]})["ok"] is False
+
+
+def test_a_delete_is_refused_when_the_library_changed_since_the_preview(lib):
+    auth, server = lib
+    prepared = call(server, "prepare_library_video_delete", {"video_ids": [2]})
+    auth.library_videos.append({"id": 9, "level": "d1", "title": "הגיע", "url": NEW, "deleted_at": None})
+    stale = call(server, "publish_library_video_delete", {"approval_id": prepared["approval_id"]})
+    assert stale["ok"] is False and "השתנו" in stale["error"]
+    prepared = call(server, "prepare_library_video_delete", {"video_ids": [2]})
+    auth.class_rows[1]["library_sections"] = ["d1"]   # another class now sees it
+    assert call(server, "publish_library_video_delete", {"approval_id": prepared["approval_id"]})["ok"] is False
+    prepared = call(server, "prepare_library_video_delete", {"video_ids": [2]})
+    edit(server, "library_section_rename", {"section": "d1", "name": "מבוא"})
+    assert call(server, "publish_library_video_delete", {"approval_id": prepared["approval_id"]})["ok"] is False
+    assert not next(v for v in auth.library_videos if v["id"] == 2)["deleted_at"]
+
+
+def test_a_deleted_video_is_restored_last_in_its_section(lib):
+    auth, server = lib
+    edit(server, "library_video_delete", {"video_ids": [1]})
+    assert call(server, "prepare_library_video_restore", {"video_ids": [2]})["ok"] is False   # not deleted
+    prepared, published = edit(server, "library_video_restore", {"video_ids": [1]})
+    shown = prepared["preview"]["videos"][0]
+    assert shown["section_name"] == "מערכת דיגיטלית · שלב א" and shown["position"] == 3
+    assert published["restored"] == 1 and listed(server, "d1") == [(2, 1), (5, 2), (1, 3)]
+    assert not next(v for v in auth.library_videos if v["id"] == 1)["deleted_at"]
+    # a link that was put back into its section meanwhile: refused
+    edit(server, "library_video_delete", {"video_ids": [3]})
+    auth.library_videos.append({"id": 10, "level": "village", "title": "שוב", "url": "https://youtu.be/ddddddddddd",
+                                "deleted_at": None})
+    no = call(server, "prepare_library_video_restore", {"video_ids": [3]})
+    assert no["ok"] is False and "כבר יש סרטון" in no["error"]
+
+
+def test_deleting_needs_the_column_and_says_how_to_add_it(world):
+    _, server = world   # EditAuth: its rows have no deleted_at
+    no = call(server, "prepare_library_video_delete", {"video_ids": [2]})
+    assert no["ok"] is False and "deleted_at" in no["error"]
+
+
+def test_a_deleted_video_is_gone_from_the_learner_app_and_back_once_restored(monkeypatch):
+    auth = DeleteAuth([("כיתה", ["d1"], 1)])
+    auth.class_rows[0]["emails"] = ["student@example.com"]
+    server, _ = connector(auth, actor=MANAGER)
+    edit(server, "library_video_delete", {"video_ids": [2]})
+
+    async def steps(client):
+        return (await client.get("/api/library", headers=STUDENT)).json()
+
+    assert sorted(v["id"] for v in run(auth, steps, monkeypatch)["library"]) == [1, 5]
+    edit(server, "library_video_restore", {"video_ids": [2]})
+    assert sorted(v["id"] for v in run(auth, steps, monkeypatch)["library"]) == [1, 2, 5]
+
+
+def test_the_instructions_name_the_delete_tools(world):
+    _, server = world
+    import asyncio
+    descriptions = {t.name: t.description or "" for t in asyncio.run(server.list_tools())}
+    assert "prepare_library_video_delete" in server.instructions and "publish_library_video_delete" in server.instructions
+    assert "prepare_library_video_delete" in descriptions["list_library_videos"]
+    assert "prepare_library_video_delete" in descriptions["prepare_library_section_delete"]
+
+
+def test_supabase_hides_deleted_library_rows_and_marks_them():
+    from app.auth import SupabaseAuth
+    auth = SupabaseAuth("https://example.supabase.co", "public", secret="secret")
+    rows = [{"id": 1, "level": "d1", "title": "א", "url": OLD, "deleted_at": None},
+            {"id": 2, "level": "d1", "title": "ב", "url": NEW, "deleted_at": "2026-12-13T08:00:00+00:00"}]
+    calls = []
+
+    def admin(path, method="GET", body=None, prefer="return=representation", timeout=10):
+        calls.append((method, path, body))
+        return [dict(r) for r in rows] if method == "GET" else [{"id": 2}]
+
+    auth._admin = admin
+    assert [r["id"] for r in auth.level_videos("library", fresh=True)] == [1]
+    assert [r["id"] for r in auth.level_videos("library")] == [1]   # from the cache, still hidden
+    assert [r["id"] for r in auth.level_videos("library", include_deleted=True)] == [1, 2]
+    auth.mark_level_video_deleted("library", 2, None, None)
+    assert calls[-1] == ("PATCH", "/rest/v1/library?id=eq.2", {"deleted_at": None, "deleted_by": None})

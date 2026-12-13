@@ -132,6 +132,12 @@ MIGRATE_LIBRARY_SECTIONS = (
     "(coalesce(parent_id, ''), lower(btrim(name))) where not deleted; notify pgrst, 'reload schema';")
 
 
+# a library video is deleted softly: the row stays with deleted_at (and who deleted it), hidden from every listing
+MIGRATE_LIBRARY_VIDEOS = (
+    "alter table public.library add column if not exists deleted_at timestamptz; "
+    "alter table public.library add column if not exists deleted_by text; notify pgrst, 'reload schema';")
+
+
 class LibraryError(ValueError):
     """A safe, user-facing library operation error."""
 
@@ -536,6 +542,17 @@ def rows(auth: SupabaseAuth | None, *, fresh: bool = False) -> list[dict]:
     refresh(auth, fresh=fresh, strict=True)   # which section a video stands in depends on the sections
     try:
         return auth.level_videos("library", fresh=fresh)
+    except AuthUnavailable as exc:
+        raise LibraryUnavailable(f"ספריית הסרטונים אינה זמינה: {exc}") from exc
+
+
+def all_rows(auth: SupabaseAuth | None) -> list[dict]:
+    """Every library row, the deleted ones too (deleted_at set), read fresh."""
+    if auth is None:
+        raise LibraryUnavailable("ספריית הסרטונים אינה זמינה: Supabase אינו מוגדר")
+    refresh(auth, fresh=True, strict=True)
+    try:
+        return auth.level_videos("library", fresh=True, include_deleted=True)
     except AuthUnavailable as exc:
         raise LibraryUnavailable(f"ספריית הסרטונים אינה זמינה: {exc}") from exc
 

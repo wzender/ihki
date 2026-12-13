@@ -733,7 +733,7 @@ class SupabaseAuth:
         self._admin(f"/rest/v1/videos?id=eq.{int(id)}", "DELETE")
         self._videos = None
 
-    def level_videos(self, table: str, fresh: bool = False) -> list[dict]:
+    def level_videos(self, table: str, fresh: bool = False, *, include_deleted: bool = False) -> list[dict]:
         """A level's videos that stand outside the path, in the order the teacher gave them (`ord`, see
         `order_level_videos`) and then, those never moved, in the order they were added: id, level (a level id), title,
         url (the Vimeo or YouTube link). `table` is "dailies" (the daily videos) or "library" (the video library,
@@ -743,7 +743,7 @@ class SupabaseAuth:
         with self._lock:
             hit = self._level_videos.get(table)
         if hit and hit[0] > now and not fresh:
-            return hit[1]
+            return hit[1] if include_deleted else [r for r in hit[1] if not r.get("deleted_at")]
         rows: list[dict] = []
         if self.secret:
             try:
@@ -755,7 +755,7 @@ class SupabaseAuth:
                 log.warning("the table `%s` is missing (see the README): it has no videos", table)
         with self._lock:
             self._level_videos[table] = (now + CLASSES_TTL, rows)
-        return rows
+        return rows if include_deleted else [r for r in rows if not r.get("deleted_at")]
 
     def library_sections(self, fresh: bool = False) -> list[dict] | None:
         """The digital library's sections ([{"id", "parent_id", "name", "ord", "level", "holds_videos"}]), or None until
@@ -813,6 +813,17 @@ class SupabaseAuth:
         assert table in ("dailies", "library")
         self._admin(f"/rest/v1/{table}?id=eq.{int(id)}", "DELETE")
         self._level_videos.pop(table, None)
+
+    def mark_level_video_deleted(self, table: str, id: int, deleted_at: str | None, by: str | None) -> None:
+        """A library video deleted softly (deleted_at, deleted_by: its row stays, hidden from every listing, so it can
+        be restored), or restored (None). KeyError when there is no such row."""
+        assert table == "library"
+        try:
+            if not self._admin(f"/rest/v1/{table}?id=eq.{int(id)}", "PATCH",
+                               {"deleted_at": deleted_at, "deleted_by": by}, prefer="return=representation"):
+                raise KeyError(id)
+        finally:
+            self._level_videos.pop(table, None)
 
     def rename_level_video(self, table: str, id: int, title: str) -> None:
         assert table in ("dailies", "library")

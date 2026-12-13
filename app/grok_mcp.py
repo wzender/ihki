@@ -319,6 +319,11 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                       "videos and sub-sections) with prepare_library_section_move, deletes an empty one with "
                       "prepare_library_section_delete, and moves a video to another section with "
                       "prepare_library_video_move (each has a publish_ twin; sections are at most three levels). "
+                      "A library video is deleted with prepare_library_video_delete and then publish_library_video_delete "
+                      "(it can be restored with prepare_library_video_restore / publish_library_video_restore): show the "
+                      "preview (its section, the classes that stop seeing it, other copies of its link, and its uses "
+                      "outside the library, which are never touched) and publish only after the manager explicitly "
+                      "confirms. "
                       "A section's id never changes, so refer to sections by id and re-read the list after a change. " + COURSE_RULE + " " + SECTION_RULE + " " + version_line),
         token_verifier=SupabaseTokenVerifier(app),
         auth=AuthSettings(issuer_url=AnyHttpUrl(issuer_url), resource_server_url=AnyHttpUrl(resource_url),
@@ -474,7 +479,9 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                        "A video that came with a transcript (a lesson text with a url) is not in the library: it "
                        "stands on its lesson's path, a station placed like any lesson text (list_teacher_options "
                        "lesson_texts; reorder_lesson_content), and is changed or deleted as a text. "
-                       "Returns no learner data."), structured_output=True)
+                       "A deleted video is not listed. To delete videos from the library use "
+                       "prepare_library_video_delete and then publish_library_video_delete: show the preview and publish "
+                       "only after the manager explicitly confirms. Returns no learner data."), structured_output=True)
     async def list_library_videos() -> dict[str, Any]:
         try:
             videos = library.rows(auth(), fresh=True)
@@ -719,7 +726,8 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
         return await edit_publish("publish_library_section_move", "move_library_section", approval_id)
 
     @tool(description=("Prepare deleting a library section. Only an empty one: with videos or sub-sections it is refused "
-                       "and says what it still holds; videos are never deleted. The preview lists the class assignments "
+                       "and says what it still holds; this never deletes videos (move them away, or delete them with "
+                       "prepare_library_video_delete, first). The preview lists the class assignments "
                        "that will be removed. The id is retired, never reused. Returns a ten-minute approval; this does "
                        "not change data."), structured_output=True)
     async def prepare_library_section_delete(section: str) -> dict[str, Any]:
@@ -741,6 +749,39 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                       "destination. " + PUBLISH, structured_output=True)
     async def publish_library_video_move(approval_id: str) -> dict[str, Any]:
         return await edit_publish("publish_library_video_move", "move_library_video", approval_id)
+
+    @tool(description=("Prepare deleting one or more library videos: `video_ids` as list_library_videos gives them. "
+                       "Changes nothing; returns a ten-minute approval and a preview. For each video: its id, title, URL, "
+                       "the full path of its section and its place there; the classes that stop seeing it (each class "
+                       "its section, or a section above it, is assigned to); the other copies of the same link in the "
+                       "library (or that this is the only copy); and the uses of the link outside the library (daily "
+                       "videos, lesson videos, lesson texts), reported only and never touched. An id that does not "
+                       "exist or is already deleted refuses the whole request; nothing is deleted in part. The deletion "
+                       "is soft: the video can be restored with prepare_library_video_restore. Publish with "
+                       "publish_library_video_delete only after the manager explicitly confirms the shown preview."),
+          structured_output=True)
+    async def prepare_library_video_delete(video_ids: list[int]) -> dict[str, Any]:
+        return await edit_prepare("prepare_library_video_delete",
+                                  lambda: library_admin.plan_delete_videos(auth(), video_ids))
+
+    @tool(description="Delete the prepared library videos after the manager explicitly confirms the shown preview: only "
+                      "those videos, and the others in their sections close up with no gaps. A deleted video's id is "
+                      "never reused. " + PUBLISH, structured_output=True)
+    async def publish_library_video_delete(approval_id: str) -> dict[str, Any]:
+        return await edit_publish("publish_library_video_delete", "delete_library_videos", approval_id)
+
+    @tool(description=("Prepare restoring deleted library videos: `video_ids` of videos deleted with "
+                       "publish_library_video_delete. Each goes back, last, into the section it was in; refused if that "
+                       "section no longer takes videos or already has the same link. Shows the classes that see it "
+                       "again. Returns a ten-minute approval; this does not change data."), structured_output=True)
+    async def prepare_library_video_restore(video_ids: list[int]) -> dict[str, Any]:
+        return await edit_prepare("prepare_library_video_restore",
+                                  lambda: library_admin.plan_restore_videos(auth(), video_ids))
+
+    @tool(description="Restore the prepared library videos after the manager explicitly confirms the shown preview. "
+                      + PUBLISH, structured_output=True)
+    async def publish_library_video_restore(approval_id: str) -> dict[str, Any]:
+        return await edit_publish("publish_library_video_restore", "restore_library_videos", approval_id)
 
     @tool(description="Rename an existing digital-library video without changing its URL or position.",
                  structured_output=True)
