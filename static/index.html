@@ -7536,7 +7536,21 @@ async function sayHe(text,live){   // live: when given, nothing is played once i
   if(live&&!live()) return;
   if(url) await playUrl(url); else await speakLocal(text,"he-IL");
 }
-const speakable=s=>s.replace(/\s*\([^)]*\)/g,"").replace(/[\u0600-\u06FF]/g,"").replace(/\s+/g," ").trim();
+/* "שלך (את)" is written once for both, the brackets saying whom: said aloud, the brackets go and the word alone would
+   be read as a man's (שֶׁלְּךָ). So before they go, each word of that clause that ends in ך gets the points of the one
+   meant: שֶׁלָּךְ for (את), שֶׁלְּךָ for (אתה). A word already pointed is kept as written. */
+const YOU_SAY={f:{"שלך":"שֶׁלָּךְ","אותך":"אוֹתָךְ","לך":"לָךְ","איתך":"אִתָּךְ","אתך":"אִתָּךְ","בך":"בָּךְ","ממך":"מִמֵּךְ","עליך":"עָלַיִךְ","אליך":"אֵלַיִךְ","אצלך":"אֶצְלֵךְ"},
+               m:{"שלך":"שֶׁלְּךָ","אותך":"אוֹתְךָ","לך":"לְךָ","איתך":"אִתְּךָ","אתך":"אִתְּךָ","בך":"בְּךָ","ממך":"מִמְּךָ","עליך":"עָלֶיךָ","אליך":"אֵלֶיךָ","אצלך":"אֶצְלְךָ"}};
+const youSaid=s=>s.replace(/([^.,;:!?()]*?)\s*\((את|אתה)\)/g,(all,clause,who)=>{
+  const g=who==="את"?"f":"m";
+  return clause.replace(/[\u05D0-\u05EA\u0591-\u05C7]*ך[\u05B0\u05B8]?(?![\u05D0-\u05EA])/g,w=>{
+    if(/[\u0591-\u05C7]/.test(w.replace(/ך[\u05B0\u05B8]?$/,""))) return w;   // pointed already: as written
+    const bare=w.replace(/[\u0591-\u05C7]/g,""), lead=bare.match(/^[וה]?/)[0];
+    const known=YOU_SAY[g][bare]||(lead&&YOU_SAY[g][bare.slice(1)]&&lead+YOU_SAY[g][bare.slice(1)]);
+    return known||bare.slice(0,-1)+(g==="f"?"\u05B5ךְ":"\u05B0ךָ");
+  });
+});
+const speakable=s=>youSaid(String(s||"")).replace(/\s*\([^)]*\)/g,"").replace(/[\u0600-\u06FF]/g,"").replace(/\s+/g," ").trim();
 function recordOnce(){ return new Promise(res=>{ recDone=res; mic.onclick(); }); }
 const listenCue=()=>{ mgTone([[880,.14]],"sine",.09); return pause(260); };   // one short beep: your turn to speak (over before the recording starts)
 // pass: a grade that moves on. Below it the Arabic answer is heard and the sentence tried once more (`tries` in all).

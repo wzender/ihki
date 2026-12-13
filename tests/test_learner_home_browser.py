@@ -3151,3 +3151,19 @@ def test_the_conversations_end_shows_a_manager_its_estimated_cost(site):
                             "ElevenLabs: $0.046 (420 תווי קול, 35 שניות זיהוי)")
     assert r["updated"].startswith("עלות משוערת: $0.070") and "500 תווי קול" in r["updated"]   # the goodbye's voice too
     assert r["student"] is False   # without the usage (the server gives it to managers only): no line
+
+
+YOU_SAID = """
+out.f=speakable("החבר שלך (את)"); out.m=speakable("החבר שלך (אתה)");
+out.him=speakable("שאל אותך (את)"); out.other=speakable("המורה שלו"); out.pointed=speakable("שֶׁלָּךְ (את)");
+out.two=speakable("הספר שלך (אתה), והעט שלך (את).");
+out.noun=speakable("חברך (את)"); out.uncle=speakable("דוֹדִי (מצד אבא) פתח");
+"""
+
+
+def test_a_you_written_for_both_is_said_as_the_one_the_brackets_name(site):
+    r = site("boss@x.com", YOU_SAID)
+    assert r["f"] == "החבר שֶׁלָּךְ" and r["m"] == "החבר שֶׁלְּךָ" and r["him"] == "שאל אוֹתָךְ"
+    assert r["other"] == "המורה שלו" and r["pointed"] == "שֶׁלָּךְ"
+    assert r["two"] == "הספר שֶׁלְּךָ, והעט שֶׁלָּךְ."
+    assert r["noun"] == "חברֵךְ" and r["uncle"] == "דוֹדִי פתח"
