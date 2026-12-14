@@ -136,6 +136,13 @@ PAGE = 1000  # rows per request: Supabase's default ceiling
 MAX_ATTEMPTS = 20_000  # of one student, read for their progress
 MAX_CLASS_ATTEMPTS = 200_000  # of all students, read for the teacher's panel
 ATTEMPT_PAGES = 8   # pages of them read at once
+# The attempts are kept in memory and only the newer ones are read (by id) each time, so the panel, the reports and a
+# student's home do not download a whole history again and again (Supabase's egress). A recording is never changed
+# once saved; what goes is a deleted account's (dropped at once, see `delete_user`) or a row removed by hand in
+# Supabase, which the whole history read again every ATTEMPTS_FULL_EVERY seconds brings in.
+ATTEMPTS_FULL_EVERY = 6 * 3600
+ATTEMPTS_OVERLAP = 50   # ids before the newest kept are read again: a row saved a moment later with a lower id is not lost
+STUDENTS_KEPT = 400   # students whose history is kept (the least recent is dropped)
 MAX_MONITOR_ATTEMPTS = 5_000  # newest compact attempts sampled for pronunciation patterns; never audio
 MAX_DIFFICULTY_ATTEMPTS = 50_000  # bounded scoped metadata; refuse rather than rank a partial sample
 OPERATIONAL_ERROR_CATEGORIES = frozenset({
@@ -262,6 +269,10 @@ class SupabaseAuth:
         self._videos: tuple[float, list[dict]] | None = None
         self._texts: tuple[float, list[dict]] | None = None
         self._stations: tuple[float, list[dict]] | None = None
+        self._all_attempts: tuple[float, list[dict]] | None = None   # (read in full at, every student's, newest first)
+        self._all_attempts_lock = threading.Lock()
+        from collections import OrderedDict
+        self._my_attempts: "OrderedDict[str, tuple[float, list[dict]]]" = OrderedDict()   # user id -> same, one student's
         self._ranked: tuple[float, frozenset[str] | None] | None = None
         self._access: dict[str, tuple[float, dict | None]] = {}
         self._features: tuple[float, list[dict] | None] | None = None   # the tiers' feature switches, briefly kept
@@ -342,16 +353,51 @@ class SupabaseAuth:
         return rows[0] if rows else None
 
     def attempts(self, token: str) -> list[dict]:
-        """The student's non-empty scored recordings, newest first: cat, phrase, score, unrelated, created_at.
-        Row-level security limits them to the token's student. What cannot be read is logged."""
+        """The student's non-empty scored recordings, newest first: id, cat, phrase, score, unrelated, created_at.
+        Row-level security limits them to the token's student. What cannot be read is logged. The history is kept,
+        and only what is newer is read (see ATTEMPTS_FULL_EVERY)."""
+        with self._lock:
+            hit = self._cache.get(token)
+        uid = str(hit[1]["id"]) if hit else ""
+        now = time.monotonic()
+        kept = self._my_attempts.get(uid) if uid else None
+        if kept is None or now - kept[0] > ATTEMPTS_FULL_EVERY:
+            rows = self._read_attempts(token)
+            if uid and rows is not None:
+                self._keep_mine(uid, now, rows)
+            return [dict(r) for r in rows or []]
+        newest = max((int(r["id"]) for r in kept[1] if r.get("id") is not None), default=0)
+        new = self._read_attempts(token, after=max(0, newest - ATTEMPTS_OVERLAP))
+        if new is None:   # not read now: what is kept is shown
+            return [dict(r) for r in kept[1]]
+        known = {r.get("id") for r in kept[1]}
+        rows = sorted([r for r in new if r.get("id") not in known], key=lambda r: -int(r["id"])) + kept[1]
+        self._keep_mine(uid, kept[0], rows[:MAX_ATTEMPTS])
+        return [dict(r) for r in rows[:MAX_ATTEMPTS]]
+
+    def _keep_mine(self, uid: str, at: float, rows: list[dict]) -> None:
+        with self._lock:
+            self._my_attempts[uid] = (at, rows)
+            self._my_attempts.move_to_end(uid)
+            while len(self._my_attempts) > STUDENTS_KEPT:
+                self._my_attempts.popitem(last=False)
+
+    def _read_attempts(self, token: str, after: int | None = None) -> list[dict] | None:
+        """One student's attempts, newest first: all of them, or those with an id past `after`. None when the first
+        page could not be read."""
         rows: list[dict] = []
         while len(rows) < MAX_ATTEMPTS:
-            query = urllib.parse.urlencode({"select": "cat,phrase,score,unrelated,created_at",
-                                            "order": "created_at.desc", "limit": PAGE, "offset": len(rows)})
+            params = {"select": "id,cat,phrase,score,unrelated,created_at",
+                      "order": "id.desc", "limit": PAGE, "offset": len(rows)}
+            if after is not None:
+                params["id"] = f"gt.{after}"
+            query = urllib.parse.urlencode(params)
             try:
                 batch = self._get(f"/rest/v1/attempts?{query}", token, self.key)
             except (urllib.error.URLError, TimeoutError, ValueError) as e:
                 log.warning("attempts not read: %s", e)
+                if not rows:
+                    return None
                 break
             rows += batch
             if len(batch) < PAGE:
@@ -485,6 +531,8 @@ class SupabaseAuth:
                if int(r.get("score", -1)) > current.get((r.get("user_id"), r.get("cat"), r.get("phrase")), -1)]
         for start in range(0, len(add), 200):
             self._admin("/rest/v1/attempts", "POST", add[start:start + 200], prefer="return=minimal", timeout=60)
+        if add:
+            self.forget_attempts()
         return len(add)
 
     def restore_rows(self, tables: dict[str, list[dict]]) -> dict[str, int]:
@@ -1530,6 +1578,7 @@ class SupabaseAuth:
             self._users = None
             self._access.pop(target["id"], None)
             self._cache.clear()   # a session of the deleted account is not taken from the cache
+        self.forget_attempts()   # its attempts went with it
         self.log_event("permission", actor, target["email"], {"deleted_account": True})
 
     def feature_rows(self, fresh: bool = False) -> list[dict] | None:
@@ -1626,11 +1675,48 @@ class SupabaseAuth:
                     prefer="return=minimal")
 
     def all_attempts(self, limit: int = MAX_CLASS_ATTEMPTS) -> list[dict]:
-        """Every student's attempts, as `attempts` gives one student's, each with its user_id. "Different sentence"
-        rows remain marked as unrelated for diagnostics, but count toward progress like every non-empty recording."""
-        from concurrent.futures import ThreadPoolExecutor
-
+        """Every student's attempts, as `attempts` gives one student's, each with its user_id, newest first. "Different
+        sentence" rows remain marked as unrelated for diagnostics, but count toward progress like every non-empty
+        recording. Kept in memory: only the rows newer than those kept are read (see ATTEMPTS_FULL_EVERY)."""
         limit = max(1, min(int(limit), MAX_CLASS_ATTEMPTS))
+        with self._all_attempts_lock:   # one read at a time; the others take its rows
+            now, kept = time.monotonic(), self._all_attempts
+            if kept is None or now - kept[0] > ATTEMPTS_FULL_EVERY:
+                rows = self._read_all_attempts(MAX_CLASS_ATTEMPTS)
+                self._all_attempts = (now, rows)
+            else:
+                rows = kept[1]
+                newest = max((int(r["id"]) for r in rows[:ATTEMPTS_OVERLAP * 4] if r.get("id") is not None), default=0)
+                new = self._attempts_after(max(0, newest - ATTEMPTS_OVERLAP))
+                known = {r.get("id") for r in rows[:ATTEMPTS_OVERLAP * 4]}
+                new = [r for r in new if r.get("id") not in known]
+                if new:
+                    rows = (sorted(new, key=lambda r: -int(r["id"])) + rows)[:MAX_CLASS_ATTEMPTS]
+                    self._all_attempts = (kept[0], rows)
+        return [dict(r) for r in rows[:limit]]
+
+    def _attempts_after(self, after: int) -> list[dict]:
+        """Every student's attempts with an id past `after`, oldest first."""
+        out: list[dict] = []
+        while len(out) < MAX_CLASS_ATTEMPTS:
+            query = urllib.parse.urlencode({"select": "id,user_id,cat,phrase,score,unrelated,created_at",
+                                            "order": "id.asc", "limit": PAGE, "id": f"gt.{after}"})
+            batch = self._admin(f"/rest/v1/attempts?{query}") or []
+            out += batch
+            if len(batch) < PAGE:
+                break
+            after = int(batch[-1]["id"])
+        return out
+
+    def forget_attempts(self) -> None:
+        """Drops the attempts kept in memory: the next read is a whole one."""
+        with self._all_attempts_lock:
+            self._all_attempts = None
+        with self._lock:
+            self._my_attempts.clear()
+
+    def _read_all_attempts(self, limit: int) -> list[dict]:
+        from concurrent.futures import ThreadPoolExecutor
 
         def page(offset: int) -> list[dict]:
             query = urllib.parse.urlencode({"select": "id,user_id,cat,phrase,score,unrelated,created_at",
