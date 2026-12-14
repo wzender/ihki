@@ -2394,7 +2394,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <fieldset class="lpick"><legend>ספרייה דיגיטלית<small>המדורים שהתלמידים של הכיתה רואים בספרייה הדיגיטלית. מדור מסומן כולל את כל תתי־המדורים שלו. מתרגלים ומנהלים רואים תמיד את כל המדורים.</small></legend><div id="editLibrary"></div></fieldset>
     <label>התלמידים<small>שורה לכל תלמיד: כתובת הדוא"ל שבה הוא נכנס, ואחריה כינוי אם רוצים. בכיתה רואים את הכינוי, או את השם מ-Google. תלמיד יכול להיות בכמה כיתות.</small>
       <textarea id="editEmails" spellcheck="false" placeholder="dana@gmail.com דנה&#10;avi@gmail.com"></textarea></label>
-    <fieldset class="lpick" id="editTeachersField" hidden><legend>מורי הכיתה<small>בחרו אחד או יותר מתלמידי הכיתה. ההרשאה היא לכיתה הזו בלבד.</small></legend><div class="teacher-picks" id="editTeachers"></div></fieldset>
+    <fieldset class="lpick" id="editTeachersField" hidden><legend>מנחים, מורים ומתרגלים<small>בחרו אחד או יותר מהרשומים בכיתה (הוסיפו אותם קודם לרשימת התלמידים). ההרשאה היא לכיתה הזו בלבד.</small></legend><div class="teacher-picks" id="editTeachers"></div></fieldset>
     <div class="row"><button class="btn primary" id="editSave"></button><span class="sub" id="editCount"></span><span class="sep"></span><button class="btn danger" type="button" id="editDelete">מחיקת הכיתה</button><span class="msg" id="editMsg" role="alert"></span></div>
   </form>
 </dialog>
@@ -10276,7 +10276,7 @@ function drawClasses(classes){
     const mine=CLASS.students.filter(s=>c.name in s.classes);
     fact("תלמידים",...(mine.length?[`${mine.length}: `,...mine.flatMap((s,k)=>{ const b=document.createElement("bdi"); b.textContent=s.classes[c.name]||s.name||s.email; return k?[", ",b]:[b]; })]:["עוד אין"]));
     const teachers=(c.teachers||[]).map(e=>{ const s=mine.find(x=>x.email.toLowerCase()===e); return s&&(s.classes[c.name]||s.name)||e; });
-    fact("מורים",teachers.length?teachers.join(" · "):"עוד לא נבחרו");
+    fact("מנחים ומורים",teachers.length?teachers.join(" · "):"עוד לא נבחרו");
     const hws=hwOf(c,ALL_CATS).map(h=>mark("",[h.c.name,lessonName(ALL_LESSONS.find(l=>l.id===h.c.lesson)),dueText(h.due).text].filter(Boolean).join(" · "),"div"));
     if(!math) fact("שיעורי בית",...(hws.length?hws:["אין"]));
     const days=math?[]:classDailies(c);
@@ -10746,7 +10746,7 @@ function dailyRows(box,levels,days){
 }
 const daysOf=(days,levels)=>DAILIES.filter(v=>levels.includes(v.level)&&days[v.id]).map(v=>({video:v.id,date:days[v.id]}));
 const editLevels=()=>{ const on=[...$("editLessons").querySelectorAll(".chips :checked")].map(b=>b.value); return ALL_LEVELS.filter(v=>ALL_LESSONS.some(l=>l.level===v.id&&on.includes(l.id))).map(v=>v.id); };
-let editing=null, editDays={}, editTeacherSet=new Set(), editLibrary=null;
+let editing=null, editDays={}, editTeacherSet=new Set(), editTeachersWas="", editLibrary=null;
 function editTeacherChoices(){
   const box=$("editTeachers"), found=($("editEmails").value.match(/[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+/g)||[]).map(e=>e.toLowerCase());
   editTeacherSet=new Set([...editTeacherSet].filter(e=>found.includes(e))); box.replaceChildren();
@@ -10772,8 +10772,10 @@ const meetRows=()=>[...$("editMeets").children].map(r=>({day:+r.querySelector("s
 $("editMeetAdd").onclick=()=>{ const last=meetRows().pop(); meetRow(last?(last.day+1)%7:3,last?last.time:"20:30").focus(); };
 function editClass(c){
   editing=c;
-  $("editTeachersField").hidden=!LIVE_TAB_ENABLED;
-  editTeacherSet=new Set(c&&c.teachers||[]);
+  // the class's own teachers (מנחים, מורים, מתרגלים), for every class whatever its edition; only a manager sets them
+  const manager=ME_PERMISSIONS.has("*")||ME_ROLES.some(r=>r==="admin"||r==="developer");
+  $("editTeachersField").hidden=!manager;
+  editTeacherSet=new Set(c&&c.teachers||[]); editTeachersWas=[...editTeacherSet].sort().join(",");
   $("editTitle").textContent=c?`עריכת ${c.name}`:"כיתה חדשה";
   $("editName").value=c?c.name:"";
   $("editMeets").replaceChildren(); for(const m of c&&c.meetings||[]) meetRow(m.day,m.time);
@@ -10858,7 +10860,7 @@ $("editForm").onsubmit=e=>{
   const lessons=[...$("editLessons").querySelectorAll(".chips :checked")].map(b=>b.value), math=isMathClass(editing);
   const onlyLibrary=!math&&!lessons.length&&editLibrary&&editLibrary.value().length>0;   // a class of library sections only (ערבית בלי פחד)
   if(!lessons.length&&!onlyLibrary){ $("editMsg").textContent=math?"בחרו לפחות יחידה אחת.":"בחרו לפחות שיעור אחד, או מדור בספרייה הדיגיטלית."; return; }
-  const who={name:$("editName").value,emails:$("editEmails").value,...(LIVE_TAB_ENABLED?{teachers:[...editTeacherSet]}:{}),...(editLibrary?{library_sections:editLibrary.value()}:{}),meetings:meetRows()};
+  const who={name:$("editName").value,emails:$("editEmails").value,...([...editTeacherSet].sort().join(",")!==editTeachersWas?{teachers:[...editTeacherSet]}:{}),...(editLibrary?{library_sections:editLibrary.value()}:{}),meetings:meetRows()};
   if(math){ sendClass(editing?"PUT":"POST",{...who,lessons,...(editing?{}:{subject:MATH_LABEL})}); return; }
   const homeworks=hwRows();
   if(homeworks.some(h=>!lessons.includes((ALL_CATS.find(c=>c.id===h.topic)||{}).lesson))){ $("editMsg").textContent="שיעורי הבית הם נושאים משיעורי הכיתה: סמנו את השיעור שלהם למעלה, או הסירו אותם."; return; }
