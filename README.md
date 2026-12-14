@@ -229,7 +229,7 @@ API keys a developer replaces from the panel (`SAWTAK_API_KEY`, `ANTHROPIC_API_K
 
 ```sql
 create table public.app_secrets (
-  name        text primary key check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID')),
+  name        text primary key check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID','STATIONS_WEBHOOK_URL')),
   ciphertext  text not null,
   last4       text not null default '',
   updated_by  text not null default '',
@@ -239,12 +239,12 @@ alter table public.app_secrets enable row level security;
 revoke all on public.app_secrets from anon, authenticated;
 ```
 
-A table made before the panel could set `TUTOR_MODEL` or `GEMINI_API_KEY` needs its name check widened once (saving one answers 409 with this SQL until then):
+A table made before the panel could set `TUTOR_MODEL`, `GEMINI_API_KEY` or `STATIONS_WEBHOOK_URL` needs its name check widened once (saving one answers 409 with this SQL until then):
 
 ```sql
 alter table public.app_secrets drop constraint if exists app_secrets_name_check;
 alter table public.app_secrets add constraint app_secrets_name_check
-  check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID'));
+  check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID','STATIONS_WEBHOOK_URL'));
 ```
 
 ### Hourly persisted-practice monitoring
@@ -988,6 +988,24 @@ A text can be the transcript of a video: the MCP's `create_lesson_text` takes `u
 
 ```sql
 alter table public.texts add column if not exists video text; notify pgrst, 'reload schema';
+```
+
+### Path stations: share, action, record
+
+Besides videos, texts and practice, a lesson's path can have three more kinds of station (`app/stations.py`), added and changed through the MCP (`prepare_teacher_change` with `create_lesson_station`, `update_lesson_station`, `delete_lesson_station`: `station_kind`, `title`, `body`, `lesson`, `pos`, `ord`), and moved or deleted in **תוכן** like a text:
+
+- **share** (📣): the text and **שתף**, which opens the phone's share menu (`navigator.share`) with it; where there is none, the text is copied.
+- **action** (👍): the text and **אישור**. Each student presses once (`POST /api/stations/{id}/action`); the press is sent to the webhook with the student's email, name (the class's nickname, else the account's name), class, lesson, station and time, and the student then reads "קיבלנו, נחזור אליך".
+- **record** (🎙️): the text and a recorder. The voice message (`POST /api/stations/{id}/recording`, up to about five minutes) is kept privately in the audio bucket, under `stations/`, and the webhook gets `listen_url`: a private link that opens that one recording. The panel lists the messages ("🎙️ הקלטות תלמידים מתחנות ההקלטה" in **תוכן**) to the developers and to the accounts given the feature `stations.recordings` as their own exception (`prepare_user_feature_access_change`); no tier has it.
+
+The webhook is `STATIONS_WEBHOOK_URL`, set in the panel's keys like an API key (e.g. a Make scenario's `https://hook.eu2.make.com/...`, which opens the lead in Monday). Each event is a JSON POST: `event` (`station_action` or `station_recording`), `email`, `name`, `class`, `lesson`, `station`, `station_kind`, `station_title`, `time`, and `listen_url` for a recording. Without the setting, the presses and recordings are still kept. Create the tables once:
+
+```sql
+create table public.stations (id bigint generated always as identity primary key, lesson text not null, kind text not null check (kind in ('share','action','record')), title text not null, body text not null default '', pos int, ord int not null default 0, created_at timestamptz not null default now());
+alter table public.stations enable row level security;
+create table public.station_responses (id bigint generated always as identity primary key, station bigint not null references public.stations(id) on delete cascade, user_id text not null, email text not null default '', name text not null default '', class_name text not null default '', lesson text not null default '', kind text not null default '', audio text, sent boolean not null default false, created_at timestamptz not null default now(), unique (station, user_id));
+alter table public.station_responses enable row level security;
+notify pgrst, 'reload schema';
 ```
 
 ### Homework

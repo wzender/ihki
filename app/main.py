@@ -38,6 +38,7 @@ from queue import Queue
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
+from fastapi.concurrency import run_in_threadpool
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -55,6 +56,7 @@ from .math_photo import (DAILY_PHOTOS, MAX_PHOTO, MEDIA_TYPES as PHOTO_TYPES, Ph
 from .math_skills import algebra9
 from . import backups as daily_backups
 from . import push as pushes
+from . import stations
 from .phrases import (CATEGORIES, COURSE_FIRST_ID, GAMES, LESSONS, LEVELS, PHRASES, bank_of as phrases_bank, on_serve,
                       phrase_by_id, public_phrases)
 from . import course_store as course_versions
@@ -3000,15 +3002,19 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         a.log_event("content", user, title, {"type": "video", "lesson": lesson})
         return {"ok": True}
 
+    def all_stations(a: SupabaseAuth) -> list[dict]:
+        return a.stations(fresh=True) if hasattr(a, "stations") else []   # a store from before stations has none
+
     def next_ord(a: SupabaseAuth, lesson: str) -> int:
         """The turn of a new video or text: after the lesson's topics and whatever was added to it before."""
-        return max((r.get("ord") or 0 for r in a.videos(fresh=True) + a.texts(fresh=True) if r["lesson"] == lesson), default=0) + 1
+        return max((r.get("ord") or 0 for r in a.videos(fresh=True) + a.texts(fresh=True) + all_stations(a)
+                    if r["lesson"] == lesson), default=0) + 1
 
     @app.put("/api/content/order")
     def order_content(body: dict = Body(...), a: SupabaseAuth = Depends(teacher_only),
                       user: dict | None = Depends(signed_in)):
-        """Places what the teacher added to a lesson among its topics: {"lesson", "order": [{"kind": "video" or
-        "text", "id", "pos"}]}, every video and text of the lesson once, in their order on the path; `pos` is how
+        """Places what the teacher added to a lesson among its topics: {"lesson", "order": [{"kind": "video",
+        "text" or "station", "id", "pos"}]}, every video, text and station of the lesson once, in their order on the path; `pos` is how
         many of the lesson's own topics stand before it."""
         lesson, order = str(body.get("lesson", "")), body.get("order")
         if lesson not in READY_LESSONS or not isinstance(order, list):
@@ -3019,7 +3025,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(400, "each one needs a kind, an id and a place")
         try:
             mine = {("video", v["id"]) for v in a.videos(fresh=True) if v["lesson"] == lesson} | \
-                   {("text", t["id"]) for t in a.texts(fresh=True) if t["lesson"] == lesson}
+                   {("text", t["id"]) for t in a.texts(fresh=True) if t["lesson"] == lesson} | \
+                   {("station", t["id"]) for t in all_stations(a) if t["lesson"] == lesson}
             if len(places) != len(mine) or {(kind, i) for kind, i, _ in places} != mine:   # added or deleted meanwhile, in another tab
                 raise HTTPException(409, "תוכן השיעור השתנה. רעננו ונסו שוב")
             if any(not 0 <= pos <= LESSON_TOPICS[lesson] for _, _, pos in places):
@@ -3112,6 +3119,168 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             teacher_operations.apply_content(a, user or {}, plan)
         except AuthUnavailable as e:
             raise HTTPException(503, text_store_error(e))
+        except teacher_operations.TeacherOperationError as e:
+            raise HTTPException(404 if "לא נמצא" in str(e) else 400, str(e))
+        return {"ok": True}
+
+    # ---- the path's stations that are neither a video nor practice: share, action, record (see stations.py) ----
+    def station_rows() -> list[dict]:
+        a: SupabaseAuth | None = app.state.auth
+        if a is None or not hasattr(a, "stations"):
+            return []
+        try:
+            return [r for r in a.stations() if r["lesson"] in READY_LESSONS]
+        except AuthUnavailable as e:
+            log.warning("stations not read: %s", e)
+            return []
+
+    def station_store_error(e: AuthUnavailable) -> str:
+        if "answered 404" in str(e):
+            return ("הטבלאות stations ו-station_responses לא קיימות ב-Supabase. מפתח/ת מריץ/ה ב-SQL Editor: "
+                    f"{stations.CREATE_STATIONS}")
+        return f"Supabase לא זמין: {e}"
+
+    @app.get("/api/stations", dependencies=[Depends(require("path.use"))])
+    def lesson_stations(user: dict | None = Depends(signed_in)):
+        """The stations of the student's lessons, in their order on the path: id, lesson, kind, title, body, pos,
+        ord; "done": the ids of the ones this student already pressed or recorded at."""
+        if not user:
+            return {"stations": [], "done": []}
+        lessons = path_lessons(user, READY_LESSONS, user["teacher"])
+        rows = station_rows()
+        done = []
+        if rows and any(r["kind"] in ("action", "record") for r in rows):
+            try:
+                done = sorted({int(r["station"]) for r in app.state.auth.station_responses(user_id=str(user["id"]))})
+            except AuthUnavailable as e:
+                log.warning("station responses not read: %s", e)
+        return {"stations": [{k: r.get(k) for k in ("id", "lesson", "kind", "title", "body", "pos", "ord")}
+                             for l in lessons for r in placed(rows, l)], "done": done}
+
+    def station_of(user: dict, station_id: int, kind: str) -> dict:
+        """The station a student presses at: one of their lessons', of the kind the call is for."""
+        row = next((r for r in station_rows() if r["id"] == station_id), None)
+        if not row or row["kind"] != kind or row["lesson"] not in path_lessons(user, READY_LESSONS, user["teacher"]):
+            raise HTTPException(404, "no such station")
+        return row
+
+    def station_class(user: dict, lesson: str) -> str:
+        """The student's class for the webhook: the one that studies the station's lesson, else their first."""
+        mine = user.get("classes") or []
+        c = next((c for c in mine if lesson in (c.get("lessons") or [])), mine[0] if mine else None)
+        return f"{c['name']} (#{c['id']})" if c else ""
+
+    def student_name(user: dict) -> str:
+        email = (user.get("email") or "").lower()
+        nick = next((c.get("nicknames", {}).get(email) for c in user.get("classes") or []
+                     if (c.get("nicknames") or {}).get(email)), "")
+        return nick or user.get("name") or ""
+
+    def station_response(a: SupabaseAuth, user: dict, row: dict, audio: str | None = None) -> dict:
+        """Keeps the student's one response at a station; 409 when there is one already."""
+        try:
+            got = a.add_station_response({
+                "station": row["id"], "user_id": str(user["id"]), "email": (user.get("email") or "").lower(),
+                "name": student_name(user), "class_name": station_class(user, row["lesson"]), "lesson": row["lesson"],
+                "kind": row["kind"], **({"audio": audio} if audio else {})})
+        except AuthUnavailable as e:
+            raise HTTPException(503, station_store_error(e))
+        if got is None:
+            raise HTTPException(409, "already done")
+        return got
+
+    def to_webhook(a: SupabaseAuth, event: str, row: dict, user: dict, response: dict, listen_url: str = "") -> None:
+        url = (app.state.keys.get("STATIONS_WEBHOOK_URL") or "").strip()
+        if not url:
+            log.warning("station %s pressed, but STATIONS_WEBHOOK_URL is not set: kept in the panel only", row["id"])
+            return
+        body = stations.payload(event, row, {"email": user.get("email"), "name": response.get("name")},
+                                response.get("class_name") or "", listen_url=listen_url)
+        stations.post_later(url, body, lambda ok: ok and a.mark_station_response(response["id"], {"sent": True}))
+
+    @app.post("/api/stations/{station_id}/action", dependencies=[Depends(require("path.use"))])
+    def station_action(station_id: int, user: dict | None = Depends(signed_in)):
+        """A student presses אישור: kept once, and sent to the webhook with who, which class, lesson and station,
+        and when. 409 when this student already pressed."""
+        if not user or app.state.auth is None:
+            raise HTTPException(401, "sign in required")
+        a: SupabaseAuth = app.state.auth
+        row = station_of(user, station_id, "action")
+        response = station_response(a, user, row)
+        to_webhook(a, "station_action", row, user, response)
+        a.log_event("content", user, row["title"], {"station": row["id"], "kind": "action"})
+        return {"ok": True}
+
+    @app.post("/api/stations/{station_id}/recording", dependencies=[Depends(require("path.use"))])
+    async def station_recording(station_id: int, request: Request, user: dict | None = Depends(signed_in)):
+        """A student's voice message (the request's body, as recorded; its Content-Type an audio one): kept
+        privately, once, and the webhook gets a private link to hear it."""
+        if not user or app.state.auth is None:
+            raise HTTPException(401, "sign in required")
+        a: SupabaseAuth = app.state.auth
+        mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if mime not in stations.AUDIO_TYPES:
+            raise HTTPException(415, "an audio recording is expected")
+        data = await request.body()
+        if not data or len(data) > stations.MAX_AUDIO:
+            raise HTTPException(413, "ההקלטה ארוכה מדי (עד כחמש דקות)")
+        row = station_of(user, station_id, "record")
+        name = f"{row['id']}/{user['id']}-{int(time.time())}.{stations.AUDIO_TYPES[mime]}"
+        if not await run_in_threadpool(a.put_station_audio, name, data, mime):
+            raise HTTPException(503, "ההקלטה לא נשמרה. נסו שוב.")
+        response = await run_in_threadpool(station_response, a, user, row, name)
+        listen = f"{public_base(request)}/api/stations/recordings/{response['id']}?t={stations.sign(a.secret, response['id'])}"
+        to_webhook(a, "station_recording", row, user, response, listen_url=listen)
+        a.log_event("content", user, row["title"], {"station": row["id"], "kind": "record"})
+        return {"ok": True}
+
+    @app.get("/api/stations/recordings/{response_id}")
+    def station_recording_audio(response_id: int, t: str = ""):
+        """One recording, by its private link (the token the webhook got); nothing else opens with it."""
+        a: SupabaseAuth | None = app.state.auth
+        if a is None or not stations.signed(a.secret, response_id, t):
+            raise HTTPException(404, "not found")
+        return recording_audio(a, response_id)
+
+    def recording_audio(a: SupabaseAuth, response_id: int) -> Response:
+        try:
+            row = a.station_response(response_id)
+            if not row or not row.get("audio"):
+                raise HTTPException(404, "not found")
+            data, mime = a.get_station_audio(row["audio"])
+        except AuthUnavailable as e:
+            raise HTTPException(503, f"recording not available: {e}")
+        return Response(data, media_type=mime, headers={"Cache-Control": "private, no-store"})
+
+    @app.get("/api/admin/station-recordings", dependencies=[Depends(require("stations.recordings"))])
+    def station_recordings(response: Response):
+        """The voice messages of the recording stations, newest first, for the accounts given them (אמיר) and the
+        developers: id, when, who (email, name), class, lesson, the station's title, and whether the webhook took it."""
+        response.headers["Cache-Control"] = "no-store"
+        a: SupabaseAuth = app.state.auth
+        try:
+            rows = a.station_responses(kind="record")
+        except AuthUnavailable as e:
+            raise HTTPException(503, station_store_error(e))
+        titles = {r["id"]: r["title"] for r in station_rows()}
+        return {"recordings": [{"id": r["id"], "at": r.get("created_at"), "email": r.get("email"), "name": r.get("name"),
+                                "class": r.get("class_name"), "lesson": r.get("lesson"),
+                                "station": titles.get(r.get("station"), ""), "sent": bool(r.get("sent"))}
+                               for r in rows if r.get("audio")],
+                "setup": "" if a.secret else "SUPABASE_SECRET_KEY"}
+
+    @app.get("/api/admin/station-recordings/{response_id}/audio", dependencies=[Depends(require("stations.recordings"))])
+    def station_recording_admin_audio(response_id: int):
+        return recording_audio(app.state.auth, response_id)
+
+    @app.delete("/api/stations/{station_id}")
+    def delete_station(station_id: int, a: SupabaseAuth = Depends(teacher_only),
+                       user: dict | None = Depends(signed_in)):
+        try:
+            plan = teacher_operations.prepare_content(a, user or {}, "delete_lesson_station", item_id=station_id)
+            teacher_operations.apply_content(a, user or {}, plan)
+        except AuthUnavailable as e:
+            raise HTTPException(503, station_store_error(e))
         except teacher_operations.TeacherOperationError as e:
             raise HTTPException(404 if "לא נמצא" in str(e) else 400, str(e))
         return {"ok": True}

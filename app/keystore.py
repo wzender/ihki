@@ -35,7 +35,8 @@ NAMES = {"SAWTAK_API_KEY": "Sawtak Arabi · השמעת התשובה", "ANTHROPIC
          "ELEVEN_LABS_API_KEY": "ElevenLabs · השמעת התשובה כש-Sawtak לא זמין",
          "ELEVEN_LABS_VOICE_ID": "ElevenLabs · הקול (ELEVEN_LABS_VOICE_ID)",
          "ELEVEN_LABS_TUTOR_VOICE_ID": "יאללה נדבר · קול פלסטיני לדמות גבר (ElevenLabs)",
-         "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": "יאללה נדבר · קול פלסטיני לדמות אישה (ElevenLabs)"}
+         "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": "יאללה נדבר · קול פלסטיני לדמות אישה (ElevenLabs)",
+         "STATIONS_WEBHOOK_URL": "Webhook לתחנות המסלול (Make): כפתור אישור והקלטות"}
 # the ElevenLabs voices the panel's picker sets: what each is for (the page filters the list by it)
 VOICE_SETTINGS = {"ELEVEN_LABS_VOICE_ID": "playback", "ELEVEN_LABS_TUTOR_VOICE_ID": "tutor-male",
                   "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": "tutor-female"}
@@ -43,7 +44,8 @@ FALLBACK = {"ANTHROPIC_API_KEY": ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"), "SAWTA
             "GEMINI_API_KEY": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
             "TUTOR_MODEL": ("TUTOR_MODEL",), "ELEVEN_LABS_API_KEY": ("ELEVEN_LABS_API_KEY",),
             "ELEVEN_LABS_VOICE_ID": ("ELEVEN_LABS_VOICE_ID",), "ELEVEN_LABS_TUTOR_VOICE_ID": ("ELEVEN_LABS_TUTOR_VOICE_ID",),
-            "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": ("ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID",)}
+            "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": ("ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID",),
+            "STATIONS_WEBHOOK_URL": ("STATIONS_WEBHOOK_URL",)}
 PUBLIC = frozenset({"TUTOR_MODEL", "ELEVEN_LABS_VOICE_ID", "ELEVEN_LABS_TUTOR_VOICE_ID",
                     "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID"})   # settings the panel may show in full
 ELEVEN_URL = "https://api.elevenlabs.io/v1"
@@ -57,7 +59,7 @@ MODEL_ID = re.compile(r"^(?:claude|gemini)-[a-z0-9][a-z0-9.-]{2,60}$")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 MAX_LEN = 300
 TIMEOUT = 15
-CREATE_APP_SECRETS = ("create table public.app_secrets (name text primary key check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID')), "
+CREATE_APP_SECRETS = ("create table public.app_secrets (name text primary key check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID','STATIONS_WEBHOOK_URL')), "
                       "ciphertext text not null, last4 text not null default '', updated_by text not null default '', "
                       "updated_at timestamptz not null default now()); "
                       "alter table public.app_secrets enable row level security; "
@@ -65,7 +67,7 @@ CREATE_APP_SECRETS = ("create table public.app_secrets (name text primary key ch
 # for a table made before TUTOR_MODEL or GEMINI_API_KEY could be kept in it
 MIGRATE_APP_SECRETS = ("alter table public.app_secrets drop constraint if exists app_secrets_name_check; "
                        "alter table public.app_secrets add constraint app_secrets_name_check "
-                       "check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID'));")
+                       "check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID','STATIONS_WEBHOOK_URL'));")
 
 
 class KeyRefused(ValueError):
@@ -216,6 +218,10 @@ def check(name: str, value: str, anthropic_key: str = "", gemini_key: str = "", 
     with `eleven_key`. Raises KeyRefused."""
     if name == "ELEVEN_LABS_API_KEY":
         eleven("/voices", value)
+        return
+    if name == "STATIONS_WEBHOOK_URL":   # not tried: a test call would open a lead in the scenario
+        if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::\d+)?/\S*", value):
+            raise KeyRefused("כתובת webhook מתחילה ב-https://, למשל https://hook.eu2.make.com/...")
         return
     if name == "ELEVEN_LABS_VOICE_ID" and value.strip().lower() == "off":
         return   # the workbook's fallback switched off: nothing to ask ElevenLabs

@@ -17,6 +17,7 @@ from .class_management import (ClassManagementError, EMAIL, MAX_CLASS_NAME, MAX_
                                normalize_class_name, normalize_student, meetings_text, normalize_meetings,
                                check_edition, class_edition, clean_edition)
 from . import library
+from . import stations
 from .texts import text_phrases
 
 
@@ -30,6 +31,7 @@ CONTENT_OPERATIONS = frozenset({
     "create_daily_video", "update_daily_video", "delete_daily_video",
     "create_lesson_video", "update_lesson_video", "delete_lesson_video",
     "create_lesson_text", "update_lesson_text", "delete_lesson_text", "reorder_lesson_content",
+    "create_lesson_station", "update_lesson_station", "delete_lesson_station",
 })
 OPERATIONS = CLASS_OPERATIONS | CONTENT_OPERATIONS
 ADMIN_ONLY_CLASS_OPERATIONS = frozenset({"create_class", "delete_class", "assign_class_teacher",
@@ -447,7 +449,8 @@ def _text_lines(lines: Any) -> list[list[Any]]:
 def _content_rows(auth: SupabaseAuth, kind: str) -> list[dict[str, Any]]:
     try:
         if kind == "daily_video": return list(auth.level_videos("dailies", fresh=True))
-        method = getattr(auth, {"lesson_video": "videos", "lesson_text": "texts"}.get(kind, ""), None)
+        method = getattr(auth, {"lesson_video": "videos", "lesson_text": "texts",
+                                "lesson_station": "stations"}.get(kind, ""), None)
         if not callable(method):
             raise AttributeError(f"storage adapter has no callable {kind} reader")
         return list(method(fresh=True))
@@ -456,13 +459,24 @@ def _content_rows(auth: SupabaseAuth, kind: str) -> list[dict[str, Any]]:
 
 
 def public_content(auth: SupabaseAuth, actor: dict[str, Any]) -> dict[str, Any]:
-    if not is_subject_admin(actor): return {"daily_videos": [], "lesson_videos": [], "lesson_texts": []}
+    if not is_subject_admin(actor): return {"daily_videos": [], "lesson_videos": [], "lesson_texts": [], "lesson_stations": []}
     def clean(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
         return {field: deepcopy(row.get(field)) for field in fields if field in row}
     return {"daily_videos": [clean(row, ("id", "level", "title", "url")) for row in _content_rows(auth, "daily_video")],
             "lesson_videos": [clean(row, ("id", "lesson", "title", "url", "pos", "ord")) for row in _content_rows(auth, "lesson_video")],
             "lesson_texts": [{**clean(row, ("id", "lesson", "title", "voices", "video", "pos", "ord"))}
-                             for row in _content_rows(auth, "lesson_text")]}
+                             for row in _content_rows(auth, "lesson_text")],
+            "lesson_stations": [clean(row, ("id", "lesson", "kind", "title", "body", "pos", "ord"))
+                                for row in (_content_rows(auth, "lesson_station")
+                                            if callable(getattr(auth, "stations", None)) else [])]}
+
+
+def _lesson_content(auth: SupabaseAuth) -> list[dict[str, Any]]:
+    """Every video, text and station a lesson has, each marked with its table (`_table`)."""
+    return ([{**row, "_table": "videos"} for row in _content_rows(auth, "lesson_video")] +
+            [{**row, "_table": "texts"} for row in _content_rows(auth, "lesson_text")] +
+            [{**row, "_table": "stations"} for row in (_content_rows(auth, "lesson_station")
+                                                      if callable(getattr(auth, "stations", None)) else [])])   # a store from before stations has none
 
 
 def prepare_content(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, item_id: int | None = None,
@@ -471,14 +485,15 @@ def prepare_content(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *
                     pos: int = 0, ord: int = 0, ordered_items: list[dict[str, Any]] | None = None,
                     normalize_url=None, allowed_lessons: set[str] | None = None,
                     allowed_levels: set[str] | None = None, allowed_voices: set[str] | None = None,
-                    lesson_topic_counts: dict[str, int] | None = None) -> dict[str, Any]:
+                    lesson_topic_counts: dict[str, int] | None = None, station_kind: str = "",
+                    body: str = "") -> dict[str, Any]:
     if operation not in CONTENT_OPERATIONS: raise TeacherOperationError("פעולת התוכן אינה מורשית", code="content_operation_not_allowed", category="authorization")
     _ensure_admin(actor)
     kind = ("lesson_content" if operation == "reorder_lesson_content" else
             "daily_video" if "daily_video" in operation else
-            "lesson_video" if "lesson_video" in operation else "lesson_text")
-    rows = (_content_rows(auth, "lesson_video") + _content_rows(auth, "lesson_text")
-            if kind == "lesson_content" else _content_rows(auth, kind))
+            "lesson_video" if "lesson_video" in operation else
+            "lesson_station" if "lesson_station" in operation else "lesson_text")
+    rows = _lesson_content(auth) if kind == "lesson_content" else _content_rows(auth, kind)
     state = catalog_fingerprint(rows)
     current = next((row for row in rows if row.get("id") == item_id), None) if item_id else None
     if operation.startswith(("update_", "delete_")) and current is None: raise TeacherOperationError("פריט התוכן לא נמצא", code="content_item_not_found", category="not_found")
@@ -505,9 +520,18 @@ def prepare_content(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *
             raise TeacherOperationError("זמני שורות ניתנים רק לטקסט שיש לו סרטון", code="text_line_times_without_video")
         item["rule_read_words"] = text_phrases("", item["lines"])[1]
         item["line_count"], item["timed_lines"] = len(item["lines"]), len(item["lines"][0]) == 3
+    elif kind == "lesson_station" and not operation.startswith("delete_"):
+        try:
+            clean_kind, clean_title, clean_body = stations.clean_station(
+                station_kind or (current or {}).get("kind"), title or (current or {}).get("title"),
+                body or (current or {}).get("body"))
+        except ValueError as exc:
+            raise TeacherOperationError(str(exc), code="station_invalid") from exc
+        item = {**(current or {}), "kind": clean_kind, "title": clean_title, "body": clean_body,
+                "lesson": lesson or (current or {}).get("lesson") or "", "pos": int(pos), "ord": int(ord)}
     else: item = current
     if operation == "reorder_lesson_content":
-        allowed = {("videos" if "url" in row else "texts", int(row["id"])) for row in rows}
+        allowed = {(row["_table"], int(row["id"])) for row in rows}
         proposed = ordered_items or []
         if not proposed or any((str(row.get("kind")), row.get("id")) not in allowed or
                                not isinstance(row.get("pos"), int) or not isinstance(row.get("ord"), int)
@@ -515,24 +539,30 @@ def prepare_content(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *
             raise TeacherOperationError("סדר תוכן השיעור אינו תקין", code="lesson_order_invalid")
     if item and kind == "daily_video" and allowed_levels is not None and item.get("level") not in allowed_levels:
         raise TeacherOperationError("שלב הסרטון היומי אינו תקין", code="daily_video_level_invalid")
-    if item and kind in {"lesson_video", "lesson_text"} and allowed_lessons is not None and item.get("lesson") not in allowed_lessons:
+    if item and kind in {"lesson_video", "lesson_text", "lesson_station"} and allowed_lessons is not None and item.get("lesson") not in allowed_lessons:
         raise TeacherOperationError("התוכן משויך לשיעור שאינו זמין", code="content_lesson_unavailable")
     if item and kind == "lesson_text" and allowed_voices is not None:
         item_voices = item.get("voices") or []
         if item_voices and (len(item_voices) != 2 or not set(item_voices) <= allowed_voices):
             raise TeacherOperationError("לשיחה בוחרים שני קולות מהרשימה", code="dialogue_voices_invalid")
-    if item and kind in {"lesson_video", "lesson_text"}:
+    if item and kind in {"lesson_video", "lesson_text", "lesson_station"}:
         maximum = (lesson_topic_counts or {}).get(item.get("lesson"))
         if item.get("pos", 0) < 0 or (maximum is not None and item.get("pos", 0) > maximum):
             raise TeacherOperationError("מיקום התוכן בשיעור אינו תקין", code="lesson_position_invalid")
     destructive = operation.startswith("delete_")
     preview = {"destructive": destructive, "operation": operation, "target": {key: item.get(key) for key in
-               ("id", "title", "lesson", "level", "pos", "ord", "video", "line_count", "timed_lines", "rule_read_words") if item and key in item and
+               ("id", "title", "lesson", "level", "pos", "ord", "video", "line_count", "timed_lines", "rule_read_words",
+                "kind", "body") if item and key in item and
                (key != "video" or item[key])}}
     if destructive: preview.update(effect="shared_content_removed", accounts_deleted=False, learning_history_deleted=False)
     if kind == "lesson_text" and item and item.get("video") and destructive:   # a video's transcript: what goes with it
         preview["removed_with_it"] = ["its station on the path, with its video", "its subtitles",
                                       "the pressable words read from its transcript"]
+    if kind == "lesson_station" and item and destructive:
+        preview["removed_with_it"] = ["its station on the path", "what students did at it (presses, recordings' rows)"]
+    if kind == "lesson_station" and item and item.get("kind") in ("action", "record") and not destructive:
+        preview["sends_to_webhook"] = ("each student's press, once" if item["kind"] == "action" else
+                                       "each student's recording, with a private link to hear it")
     return {"operation": operation, "kind": kind, "item_id": item_id, "state": state, "item": item,
             "ordered_items": deepcopy(ordered_items or []), "preview": preview}
 
@@ -540,8 +570,7 @@ def prepare_content(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *
 def apply_content(auth: SupabaseAuth, actor: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
     _ensure_admin(actor)
     operation, kind = plan["operation"], plan["kind"]
-    current_rows = (_content_rows(auth, "lesson_video") + _content_rows(auth, "lesson_text")
-                    if kind == "lesson_content" else _content_rows(auth, kind))
+    current_rows = _lesson_content(auth) if kind == "lesson_content" else _content_rows(auth, kind)
     if catalog_fingerprint(current_rows) != plan["state"]:
         raise TeacherOperationError("קטלוג התוכן השתנה; הכינו את הפעולה מחדש", code="content_changed_since_prepare", category="conflict")
     item = plan.get("item") or {}
@@ -569,6 +598,11 @@ def apply_content(auth: SupabaseAuth, actor: dict[str, Any], plan: dict[str, Any
             elif operation == "update_lesson_text":
                 if not hasattr(auth, "update_text"): raise TeacherOperationError("עדכון טקסט קיים אינו נתמך באחסון", code="text_update_unsupported", category="upstream")
                 auth.update_text(plan["item_id"], item)
+        elif kind == "lesson_station":
+            if operation == "create_lesson_station":
+                auth.add_station(item["lesson"], item["kind"], item["title"], item["body"], item["pos"], item["ord"])
+            elif operation == "delete_lesson_station": auth.delete_station(plan["item_id"])
+            elif operation == "update_lesson_station": auth.update_station(plan["item_id"], item)
         if operation == "reorder_lesson_content":
             auth.place([(str(row["kind"]), int(row["id"]), int(row["pos"]), int(row["ord"]))
                         for row in plan.get("ordered_items") or []])

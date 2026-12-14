@@ -1121,7 +1121,20 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                               "who alternate strictly, two names from list_teacher_options' voices (the odd "
                               "lines' speaker, then the even lines'). The preview's rule_read_words are the words "
                               "the course's dictionary lacks: show them to the teacher. On update_lesson_text a "
-                              "url replaces the text's video; without one it keeps the video it has."),
+                              "url replaces the text's video; without one it keeps the video it has. "
+                              "create_lesson_station adds a path station that is neither a video nor practice, at "
+                              "lesson, pos and ord like a text (list_teacher_options' lesson_stations lists them; "
+                              "reorder_lesson_content moves them with kind \"stations\"). It takes station_kind, "
+                              "title and body (the station's text, plain Hebrew, links written out): "
+                              "\"share\" shows the text and a שתף button that opens the phone's share menu with it "
+                              "(or copies it); \"action\" shows the text and an אישור button that each student "
+                              "presses once: the press goes to the webhook set in the panel (STATIONS_WEBHOOK_URL, a "
+                              "Make scenario) with the student's email, name, class, lesson, station and time, and "
+                              "the student then reads קיבלנו, נחזור אליך; \"record\" shows the text and a recorder: "
+                              "the student's voice message is kept privately, the webhook gets a private link to "
+                              "hear it, and the panel lists it to the accounts given stations.recordings and the "
+                              "developers. update_lesson_station changes any of these; delete_lesson_station "
+                              "removes one with what students did at it."),
                  structured_output=True)
     async def prepare_teacher_change(
         operation: Literal[
@@ -1131,7 +1144,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
             "create_daily_video", "update_daily_video", "delete_daily_video", "create_lesson_video",
             "update_lesson_video", "delete_lesson_video", "create_lesson_text", "update_lesson_text",
             "delete_lesson_text", "reorder_lesson_content", "set_class_library_sections",
-            "set_class_schedule"],
+            "set_class_schedule", "create_lesson_station", "update_lesson_station", "delete_lesson_station"],
         class_id: int | None = None, name: str | None = None, subject: str | None = None,
         students: list[dict[str, str]] | None = None, teachers: list[str] | None = None,
         content_ids: list[str] | None = None, homeworks: list[dict[str, Any]] | None = None,
@@ -1140,6 +1153,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
         lines: list[list[Any]] | None = None, voices: list[str] | None = None, pos: int = 0, ord: int = 0,
         ordered_items: list[dict[str, Any]] | None = None, library_sections: list[str] | None = None,
         meetings: list[dict[str, Any]] | None = None, edition: str | None = None,
+        station_kind: str = "", body: str = "",
     ) -> dict[str, Any]:
         current, store = actor(), auth()
         if current is None or store is None:
@@ -1182,7 +1196,8 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                     allowed_lessons=set(getattr(app.state, "teacher_lessons", ())) or None,
                     allowed_levels=set(getattr(app.state, "teacher_levels", ())) or None,
                     allowed_voices=set(getattr(app.state, "teacher_voice_names", ())) or None,
-                    lesson_topic_counts=dict(getattr(app.state, "lesson_topic_counts", {})))
+                    lesson_topic_counts=dict(getattr(app.state, "lesson_topic_counts", {})),
+                    station_kind=station_kind, body=body)
             plan = await _bounded_read(prepare)
             approval_id, _ = class_approvals.prepare(str(current["id"]), plan)
             teacher_audit(operation, current, "prepared", plan)

@@ -1637,6 +1637,9 @@ body.manage #manage{width:100%;max-width:none}
 #learnSum span{font:700 16px/1.35 var(--f-tr);color:var(--olive)}
 /* "התאימו זוגות": the Hebrew in one column, the transliteration in the other; a tap on each joins a pair */
 #matchDlg{width:min(92vw,440px)}
+#stationDlg{width:min(92vw,440px)}#stationBody{white-space:pre-line;line-height:1.6;overflow-wrap:anywhere}
+.st-acts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}.st-acts .btn{font-size:17px;padding:10px 20px}
+.st-acts audio{width:100%}
 #matchHow{margin-top:2px;text-align:center}
 #matchBoard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
 .mcol{display:flex;flex-direction:column;gap:8px}
@@ -2470,6 +2473,12 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <ul id="learnSum"></ul>
     <div class="lacts"><button class="btn primary" id="learnNext"></button><button class="btn" id="learnRound">סבב נוסף על המילים</button></div>
   </div>
+</dialog>
+<dialog id="stationDlg" aria-labelledby="stationTitle">
+  <div class="dlg-head"><h2 id="stationTitle"></h2><button class="btn" id="stationClose">סגירה</button></div>
+  <p id="stationBody"></p>
+  <div class="st-acts" id="stationActs"></div>
+  <p class="sub" id="stationState" aria-live="polite"></p>
 </dialog>
 <dialog id="matchDlg" aria-labelledby="matchTitle">
   <div class="dlg-head"><h2 id="matchTitle"></h2><button class="btn" id="matchClose">סגירה</button></div>
@@ -5300,6 +5309,7 @@ async function syncWatched(){
   }catch{}
 }
 let DAILIES=[], dailyWatched=store.get("ihki.dailyWatched",{});   // the library, for a teacher: {id, level, title, url, embed}; {daily video id: the day it was opened on}
+let STATIONS=[], STATIONS_DONE=new Set(store.get("ihki.stationsDone",[]));   // the path's share/action/record stations; the ids this student did
 let VIDEOS=[], watched=store.get("ihki.watched",{});   // {id, lesson, title, url, embed, pos, ord} of the student's lessons; {video id: 1}
 /* A lesson's topics in the path's order: the course's own, {c, n} with the topic's number, and among them what the teacher
    added, a video {v} or a text {c} (a topic like any other, laid out as a story: its category has `text`). Each of
@@ -5308,7 +5318,7 @@ let VIDEOS=[], watched=store.get("ihki.watched",{});   // {id, lesson, title, ur
 // lines written over it, not a dialogue to practise; the teacher's panel (without it) lists and orders it as a text
 function lessonItems(id,watch){
   const course=ALL_CATS.filter(c=>c.lesson===id&&!c.text);
-  const added=[...VIDEOS.filter(v=>v.lesson===id).map(v=>({v,pos:v.pos,ord:v.ord})),...ALL_CATS.filter(c=>c.lesson===id&&c.text).map(c=>watch&&c.video?{v:transcriptVideo(c),pos:c.pos,ord:c.ord}:{c,pos:c.pos,ord:c.ord})].sort((a,b)=>a.pos-b.pos||a.ord-b.ord);
+  const added=[...VIDEOS.filter(v=>v.lesson===id).map(v=>({v,pos:v.pos,ord:v.ord})),...STATIONS.filter(s=>s.lesson===id).map(s=>({s,pos:s.pos,ord:s.ord})),...ALL_CATS.filter(c=>c.lesson===id&&c.text).map(c=>watch&&c.video?{v:transcriptVideo(c),pos:c.pos,ord:c.ord}:{c,pos:c.pos,ord:c.ord})].sort((a,b)=>a.pos-b.pos||a.ord-b.ord);
   return [...course.flatMap((c,i)=>[...added.filter(e=>e.pos===i),{c,n:i+1}]),...added.filter(e=>e.pos>=course.length)];
 }
 const transcriptVideo=c=>({id:"t"+c.text,title:c.name,embed:c.video,tall:true,fill:true,
@@ -5317,7 +5327,8 @@ async function loadContent(){   // the videos, and the texts: their topics and l
   if(!sb) return;
   try{
     await ready;
-    const [v,t,d,b]=await Promise.all([api("/api/videos"),api("/api/texts"),FREE?api("/api/dailies"):null,api("/api/library")]);
+    const [v,t,d,b,st]=await Promise.all([api("/api/videos"),api("/api/texts"),FREE?api("/api/dailies"):null,api("/api/library"),api("/api/stations").catch(()=>null)]);
+    if(st&&st.ok){ const j=await st.json(); STATIONS=j.stations||[]; const shared=[...STATIONS_DONE].filter(id=>(STATIONS.find(x=>x.id===id)||{}).kind==="share"); STATIONS_DONE=new Set([...(j.done||[]),...shared]); store.set("ihki.stationsDone",[...STATIONS_DONE]); }
     loadWords();   // the student's dictionary, beside the videos it is filled from
     if(v.ok) VIDEOS=(await v.json()).videos||[];
     if(b.ok){ const lib=await b.json(); LIBRARY=lib.library||[]; LIB_TEXTS=(lib.transcripts||[]).map(v=>({...v,tall:true})); VIDEO_WORDS=null; LIB_SECTIONS=lib.sections||[]; LIB_VISIBLE=lib.visible||[]; }
@@ -5792,6 +5803,72 @@ function matchDone(){
 $("matchAgain").onclick=()=>matchTopic(matching.c);
 $("matchClose").onclick=()=>$("matchDlg").close();
 $("matchDlg").addEventListener("close",()=>{ matching=null; if(home&&!document.body.classList.contains("manage")) drawPath(true); });
+/* A station that is neither a video nor practice (note #84): share opens the phone's share menu with its text (or
+   copies it); action is an אישור the student presses once, which the server sends on to the webhook; record is a
+   voice message to the course's team. */
+const STATION_ICON={share:"📣",action:"👍",record:"🎙️"}, STATION_WORD={share:"שיתוף",action:"לחצו אישור",record:"הקלטה"};
+let stationRec=null;
+function stationDone(s){ STATIONS_DONE.add(s.id); store.set("ihki.stationsDone",[...STATIONS_DONE]); }
+function stopStationRec(){ if(stationRec){ try{ stationRec.rec.state!=="inactive"&&stationRec.rec.stop(); }catch{} stationRec.stream.getTracks().forEach(t=>t.stop()); stationRec=null; } }
+function openStation(s){
+  const dlg=$("stationDlg"), acts=$("stationActs"), state=$("stationState"), btn=(text,primary)=>{ const b=document.createElement("button"); b.type="button"; b.className="btn"+(primary?" primary":""); b.textContent=text; acts.append(b); return b; };
+  $("stationTitle").textContent=s.title; $("stationBody").textContent=s.body; acts.replaceChildren(); state.textContent="";
+  const thanks="קיבלנו, נחזור אליך 🙏";
+  if(s.kind==="share"){
+    const b=btn("שתף 📤",true);
+    b.onclick=async()=>{
+      const url=(s.body.match(/https?:\/\/\S+/)||[])[0];
+      try{
+        if(navigator.share){ await navigator.share({title:s.title,text:s.body,...(url?{url}:{})}); }
+        else{ await navigator.clipboard.writeText(s.body); state.textContent="הטקסט הועתק. הדביקו אותו בהודעה לחברים."; }
+        stationDone(s);
+      }catch(e){ if(e&&e.name!=="AbortError"){ try{ await navigator.clipboard.writeText(s.body); state.textContent="הטקסט הועתק. הדביקו אותו בהודעה לחברים."; stationDone(s); }catch{ state.textContent="לא הצלחנו לשתף. סמנו את הטקסט והעתיקו אותו."; } } }
+    };
+  }else if(STATIONS_DONE.has(s.id)) state.textContent=thanks;
+  else if(s.kind==="action"){
+    const b=btn("אישור",true);
+    b.onclick=async()=>{
+      b.disabled=true; state.textContent="שולח…";
+      try{
+        const res=await api(`/api/stations/${s.id}/action`,{method:"POST"});
+        if(res.ok||res.status===409){ stationDone(s); b.remove(); state.textContent=thanks; }
+        else{ b.disabled=false; state.textContent=await refused(res,"השליחה"); }
+      }catch{ b.disabled=false; state.textContent="השרת לא זמין. נסו שוב."; }
+    };
+  }else if(s.kind==="record"){
+    if(!(window.MediaRecorder&&navigator.mediaDevices)){ state.textContent="הדפדפן הזה לא מקליט. נסו מדפדפן אחר בטלפון."; }
+    else{
+      const go=btn("🎙️ התחלת הקלטה",true); let blob=null;
+      const sendB=btn("שליחה",true), again=btn("הקלטה מחדש"); sendB.hidden=again.hidden=true;
+      const player=document.createElement("audio"); player.controls=true; player.hidden=true; acts.append(player);
+      go.onclick=async()=>{
+        if(stationRec){ stationRec.rec.stop(); return; }
+        try{
+          const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+          const type=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||"";
+          const rec=new MediaRecorder(stream,type?{mimeType:type}:undefined), chunks=[];
+          stationRec={rec,stream}; rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+          rec.onstop=()=>{ stream.getTracks().forEach(t=>t.stop()); stationRec=null; blob=new Blob(chunks,{type:(rec.mimeType||type||"audio/webm").split(";")[0]});
+            player.src=URL.createObjectURL(blob); player.hidden=false; go.hidden=true; sendB.hidden=again.hidden=false; state.textContent="אפשר להאזין, ואז לשלוח"; };
+          rec.start(); go.textContent="⏹ סיום הקלטה"; state.textContent="מקליט…";
+          setTimeout(()=>{ if(stationRec&&stationRec.rec===rec) rec.stop(); },5*60*1000);   // the server takes about five minutes
+        }catch{ state.textContent="אין גישה למיקרופון. אשרו אותה בהגדרות הדפדפן."; }
+      };
+      again.onclick=()=>{ blob=null; player.hidden=true; sendB.hidden=again.hidden=true; go.hidden=false; go.textContent="🎙️ התחלת הקלטה"; state.textContent=""; };
+      sendB.onclick=async()=>{
+        if(!blob) return; sendB.disabled=again.disabled=true; state.textContent="שולח…";
+        try{
+          const res=await api(`/api/stations/${s.id}/recording`,{method:"POST",headers:{"Content-Type":blob.type||"audio/webm"},body:blob});
+          if(res.ok||res.status===409){ stationDone(s); acts.replaceChildren(); state.textContent=thanks; }
+          else{ sendB.disabled=again.disabled=false; state.textContent=await refused(res,"השליחה"); }
+        }catch{ sendB.disabled=again.disabled=false; state.textContent="השרת לא זמין. נסו שוב."; }
+      };
+    }
+  }
+  dlg.showModal();
+}
+$("stationClose").onclick=()=>$("stationDlg").close();
+$("stationDlg").addEventListener("close",()=>{ stopStationRec(); if(home&&!document.body.classList.contains("manage")) drawPath(true); });
 const openCat=c=>c.write?writeTopic(c):c.learn?learnTopic(c):c.match?matchTopic(c):pickCat(c.id);
 function drawPath(stay){
   const box=$("path"), listed=PHRASES.filter(p=>p.listed!==false), NS="http://www.w3.org/2000/svg";
@@ -5838,7 +5915,15 @@ function drawPath(stay){
       label.className="label"; label.style.setProperty("--w",Math.min(150,w/2-46+(right?-x:x))+"px");
       return [x,label];
     };
-    items.forEach(({c,n,v},at)=>{
+    items.forEach(({c,n,v,s},at)=>{
+      if(s){
+        const did=STATIONS_DONE.has(s.id), [b,dot]=ball({over:did},false), [x,label]=seat(b,at);
+        b.classList.add("video"); dot.textContent=STATION_ICON[s.kind]||"★"; if(did) dot.before(mark("badge","✓"));
+        label.append(mark("",s.title,"b"),mark("",did?"✓ בוצע":STATION_WORD[s.kind]||"","small")); b.append(label);
+        b.title=s.title; b.setAttribute("aria-label",b.title);
+        b.onclick=()=>openStation(s); box.append(b);
+        stops.push({x,y,went:did,breakBefore:at===0}); y+=STEP; return;
+      }
       if(v){
         const seen=!!watched[v.id], [b,dot]=ball({over:seen},false), [x,label]=seat(b,at);
         b.classList.add("video"); dot.textContent="▶\uFE0E"; if(seen) dot.before(mark("badge","✓"));
@@ -10212,11 +10297,38 @@ function showGuide(key){
   $("guideDlg").showModal(); $("guideDlg").scrollTop=0;
 }
 $("guideClose").onclick=()=>$("guideDlg").close();
+function stationRecordings(){   // the voice messages of the path's recording stations: private, for אמיר and the developers
+  const d=document.createElement("details"), list=mark("clist","","ol"), msg=mark("sub","","p");
+  d.className="card"; d.append(mark("btn","🎙️ הקלטות תלמידים מתחנות ההקלטה","summary"),msg,list);
+  d.addEventListener("toggle",async()=>{
+    if(!d.open||d.dataset.loaded) return; d.dataset.loaded="1"; msg.textContent="טוען…";
+    try{
+      const res=await api("/api/admin/station-recordings");
+      if(!res.ok){ msg.textContent=await refused(res,"הטעינה"); d.dataset.loaded=""; return; }
+      const rows=(await res.json()).recordings||[]; msg.textContent=rows.length?`${rows.length} הקלטות, החדשות קודם`:"אין עדיין הקלטות.";
+      for(const r of rows){
+        const row=mark("crow added","","li"), text=mark("two",""), who=document.createElement("bdi"), play=mark("btn ico","▶︎","button");
+        who.textContent=[r.name,r.email].filter(Boolean).join(" · "); const t=mark("","","b"); t.append(who); text.append(t);
+        text.append(mark("",[r.class,r.station,r.at&&new Date(r.at).toLocaleString("he-IL"),r.sent?"נשלח ל-webhook":"לא נשלח ל-webhook"].filter(Boolean).join(" · "),"small"));
+        play.type="button"; play.title=play.ariaLabel="האזנה";
+        play.onclick=async()=>{
+          play.disabled=true;
+          try{ const a=await api(`/api/admin/station-recordings/${r.id}/audio`); if(!a.ok){ alert(await refused(a,"ההאזנה")); return; }
+            const au=document.createElement("audio"); au.controls=true; au.src=URL.createObjectURL(await a.blob()); text.append(au); au.play().catch(()=>{}); play.remove(); }
+          catch{ alert("השרת לא זמין."); } finally{ play.disabled=false; }
+        };
+        row.append(mark("","🎙️","i"),text,mark("acts","")); row.lastChild.append(play); list.append(row);
+      }
+    }catch{ msg.textContent="השרת לא זמין."; d.dataset.loaded=""; }
+  });
+  return d;
+}
 function drawContent(){
   const box=$("mContent"), listed=listedPhrases(); box.innerHTML="";
   const guides=mark("guides","מדריכים:","div");
   for(const a of $("guideDlg").querySelectorAll("article")){ const b=mark("btn",a.dataset.title,"button"); b.onclick=()=>showGuide(a.dataset.guide); guides.append(b); }
   box.append(guides);
+  if(can("stations.recordings")) box.append(stationRecordings());
   const voices=["ראאף"];
   const adder=(adds,label,fields,note,submit)=>{   // a closed form under a lesson, or under a level's daily videos
     const add=document.createElement("details"), form=document.createElement("form"), row=mark("row",""), msg=mark("msg","");
@@ -10303,10 +10415,20 @@ function drawContent(){
         const run=[l]; while(g.lessons[k+1]&&g.lessons[k+1].soon) run.push(g.lessons[++k]);
         sec.append(mark("csoon",`${lessonsWord(run)} · בקרוב`,"p")); continue;
       }
-      const items=lessonItems(l.id), kinds=[items.filter(it=>it.n).length+" נושאים",[items.filter(it=>it.c&&!it.n).length,"טקסטים"],[items.filter(it=>it.v).length,"סרטונים"]];
+      const items=lessonItems(l.id), kinds=[items.filter(it=>it.n).length+" נושאים",[items.filter(it=>it.c&&!it.n).length,"טקסטים"],[items.filter(it=>it.v).length,"סרטונים"],[items.filter(it=>it.s).length,"תחנות"]];
       const card=mark("card",""), top=mark("chead",""), name=mark("",l.name,"h2"), list=mark("clist","","ol");
       name.append(mark("",kinds.map(x=>x.pop?x[0]&&x.join(" "):x).filter(Boolean).join(" · "),"small")); top.append(name);
-      items.forEach(({c,n,v},at)=>{
+      items.forEach(({c,n,v,s},at)=>{
+        if(s){   // a share, action or record station: moved and deleted here, added and changed through the MCP
+          const row=mark("crow added","","li"), text=mark("two",""), title=mark("","","b"), t=document.createElement("bdi"), acts=mark("acts","");
+          const up=ibtn("↑","הזזה למעלה: מוקדם יותר בשיעור","move"), down=ibtn("↓","הזזה למטה: מאוחר יותר בשיעור","move"), del=mark("btn menuitem danger","🗑 מחיקה","button"); del.type="button";
+          row.dataset.id="station"+s.id; t.textContent=s.title; title.append(t); text.append(title,mark("",`תחנת ${STATION_WORD[s.kind]||s.kind} · ${s.body.slice(0,60)}${s.body.length>60?"…":""}`,"small"));
+          up.setAttribute("aria-label",`${up.title}, ${s.title}`); down.setAttribute("aria-label",`${down.title}, ${s.title}`);
+          up.disabled=!at; down.disabled=at===items.length-1;
+          up.onclick=()=>moveItem(l,items,at,-1,list); down.onclick=()=>moveItem(l,items,at,1,list);
+          del.onclick=()=>deleteItem("stations",s.id,`את התחנה ${s.title}`," גם מה שהתלמידים עשו בה (לחיצות והקלטות) יימחק מהרשימה.");
+          acts.append(up,down,more(`עוד פעולות, ${s.title}`,del)); row.append(mark("",STATION_ICON[s.kind]||"★","i"),text,acts); list.append(row); return;
+        }
         const lines=c?listed.filter(p=>p.cat===c.id).length:0;
         if(n){
           const row=mark("crow","","li");
@@ -10364,7 +10486,7 @@ function drawContent(){
   }
 }
 async function moveItem(l,items,at,step,list){   // a video or a text changes places with its neighbour, whatever that is
-  const to=[...items], id=it=>it.v?{kind:"video",id:it.v.id}:{kind:"text",id:it.c.text}; [to[at],to[at+step]]=[to[at+step],to[at]];
+  const to=[...items], id=it=>it.s?{kind:"station",id:it.s.id}:it.v?{kind:"video",id:it.v.id}:{kind:"text",id:it.c.text}; [to[at],to[at+step]]=[to[at+step],to[at]];
   let topics=0; const order=[];
   for(const it of to){ if(it.n) topics++; else order.push({...id(it),pos:topics}); }
   list.querySelectorAll("button").forEach(b=>b.disabled=true);
@@ -10404,7 +10526,7 @@ async function renameShelf(v){
   await loadContent(); drawContent();
 }
 async function deleteItem(table,id,what,more){
-  if(!confirm(`למחוק ${what}? ${table==="videos"||table==="texts"?"זה יירד מהמסלול של התלמידים.":"התלמידים לא יראו אותו עוד."}${more}`)) return;
+  if(!confirm(`למחוק ${what}? ${["videos","texts","stations"].includes(table)?"זה יירד מהמסלול של התלמידים.":"התלמידים לא יראו אותו עוד."}${more}`)) return;
   try{
     const res=await api(`/api/${table}/${id}`,{method:"DELETE"});
     if(!res.ok) alert(await refused(res,"המחיקה"));

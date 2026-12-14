@@ -166,7 +166,7 @@ CREATE_VIDEO_WATCHED = (
 
 # Application-owned data. Supabase's auth users and managed schemas are deliberately not copied.
 BACKUP_TABLES = (
-    "dailies", "library", "library_sections", "videos", "texts", "classes", "writings", "tutors", "flags",
+    "dailies", "library", "library_sections", "videos", "texts", "stations", "station_responses", "classes", "writings", "tutors", "flags",
     "lab_samples", "calibrations", "scoring_rules", "user_access", "access_audit", "app_secrets",
     "system_events", "tutor_chats", "model_settings", "course_versions", "course_lexicon",
 )
@@ -261,6 +261,7 @@ class SupabaseAuth:
         self._classes: tuple[float, list[dict]] | None = None
         self._videos: tuple[float, list[dict]] | None = None
         self._texts: tuple[float, list[dict]] | None = None
+        self._stations: tuple[float, list[dict]] | None = None
         self._ranked: tuple[float, frozenset[str] | None] | None = None
         self._access: dict[str, tuple[float, dict | None]] = {}
         self._features: tuple[float, list[dict] | None] | None = None   # the tiers' feature switches, briefly kept
@@ -291,7 +292,8 @@ class SupabaseAuth:
             raise AuthUnavailable(str(e) or type(e).__name__, kind=_failure_kind(e), stage="identity") from e
         if not data.get("id"):
             return None
-        user = {"id": data["id"], "email": data.get("email", "")}
+        user = {"id": data["id"], "email": data.get("email", ""),
+                "name": str((data.get("user_metadata") or {}).get("full_name") or "")}
         with self._lock:
             if len(self._cache) >= CACHE_MAX:
                 self._cache.clear()
@@ -545,7 +547,7 @@ class SupabaseAuth:
                 else:
                     self._admin(f"/rest/v1/{table}", "POST", row, prefer="return=minimal")
             restored[table] = len(rows)
-        self._classes = self._videos = self._texts = self._ranked = None
+        self._classes = self._videos = self._texts = self._stations = self._ranked = None
         self._level_videos.clear()
         self._access.clear()
         return restored
@@ -677,13 +679,13 @@ class SupabaseAuth:
         self._videos = None
 
     def place(self, places: list[tuple[str, int, int, int]]) -> None:
-        """Moves videos and texts: (table, id, pos, ord) of each; the table is "videos" or "texts"."""
+        """Moves videos, texts and stations: (table, id, pos, ord) of each; the table is "videos", "texts" or "stations"."""
         try:
             for table, id, pos, ord in places:
-                assert table in ("videos", "texts")
+                assert table in ("videos", "texts", "stations")
                 self._admin(f"/rest/v1/{table}?id=eq.{int(id)}", "PATCH", {"pos": pos, "ord": ord})
         finally:
-            self._videos = self._texts = None
+            self._videos = self._texts = self._stations = None
 
     def texts(self, fresh: bool = False) -> list[dict]:
         """Every text the teacher added: id, lesson (a lesson id), title, voices (a dialogue's two voices by name,
@@ -728,6 +730,79 @@ class SupabaseAuth:
     def delete_text(self, id: int) -> None:
         self._admin(f"/rest/v1/texts?id=eq.{int(id)}", "DELETE")
         self._texts = None
+
+    def stations(self, fresh: bool = False) -> list[dict]:
+        """Every station that is neither a video nor practice (see stations.py): id, lesson, kind (share, action or
+        record), title, body, and pos and ord as a video has them. Kept for CLASSES_TTL. Without the secret key, or
+        before the table is created, there are none."""
+        now = time.monotonic()
+        with self._lock:
+            hit = self._stations
+        if hit and hit[0] > now and not fresh:
+            return hit[1]
+        rows: list[dict] = []
+        if self.secret:
+            try:
+                rows = self._admin("/rest/v1/stations?select=*&order=id.asc") or []
+                for r in rows:
+                    r["ord"] = r.get("ord") or 0
+            except AuthUnavailable as e:
+                if "answered 404" not in str(e):
+                    raise
+        with self._lock:
+            self._stations = (now + CLASSES_TTL, rows)
+        return rows
+
+    def add_station(self, lesson: str, kind: str, title: str, body: str, pos: int, ord: int) -> None:
+        self._admin("/rest/v1/stations", "POST", {"lesson": lesson, "kind": kind, "title": title, "body": body,
+                                                   "pos": pos, "ord": ord})
+        self._stations = None
+
+    def update_station(self, id: int, row: dict) -> None:
+        body = {key: row[key] for key in ("lesson", "kind", "title", "body", "pos", "ord") if key in row}
+        if not self._admin(f"/rest/v1/stations?id=eq.{int(id)}", "PATCH", body):
+            raise KeyError(id)
+        self._stations = None
+
+    def delete_station(self, id: int) -> None:
+        self._admin(f"/rest/v1/stations?id=eq.{int(id)}", "DELETE")
+        self._stations = None
+
+    def station_responses(self, user_id: str = "", kind: str = "") -> list[dict]:
+        """What students did at the stations, newest first: one student's (`user_id`), or of one kind; [] before
+        the table is created."""
+        query = {"select": "*", "order": "id.desc", "limit": "2000"}
+        if user_id:
+            query["user_id"] = f"eq.{user_id}"
+        if kind:
+            query["kind"] = f"eq.{kind}"
+        try:
+            return self._admin("/rest/v1/station_responses?" + urllib.parse.urlencode(query)) or []
+        except AuthUnavailable as e:
+            if "answered 404" in str(e):
+                return []
+            raise
+
+    def station_response(self, id: int) -> dict | None:
+        rows = self._admin(f"/rest/v1/station_responses?id=eq.{int(id)}&select=*") or []
+        return rows[0] if rows else None
+
+    def add_station_response(self, row: dict) -> dict | None:
+        """Keeps what a student did at a station; None when they already did (the table's unique key)."""
+        try:
+            rows = self._admin("/rest/v1/station_responses", "POST", row)
+        except ClassConflict:
+            return None
+        return rows[0] if rows else None
+
+    def mark_station_response(self, id: int, fields: dict) -> None:
+        self._admin(f"/rest/v1/station_responses?id=eq.{int(id)}", "PATCH", fields, prefer="return=minimal")
+
+    def put_station_audio(self, name: str, data: bytes, mime: str) -> bool:
+        return self._put_audio("stations", name, data, mime)
+
+    def get_station_audio(self, name: str) -> tuple[bytes, str]:
+        return self._get_audio("stations", name)
 
     def delete_video(self, id: int) -> None:
         self._admin(f"/rest/v1/videos?id=eq.{int(id)}", "DELETE")
