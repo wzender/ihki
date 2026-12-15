@@ -56,6 +56,8 @@ LESSON_EDITIONS: dict[str, str] = {}
 EDITIONS: list[str] = []
 ARABIC = "ערבית"
 MIGRATE_EDITION = "alter table public.classes add column if not exists edition text; notify pgrst, 'reload schema';"
+MIGRATE_FEATURES = ("alter table public.classes add column if not exists features text[] not null default '{}'; "
+                    "notify pgrst, 'reload schema';")
 
 
 def clean_edition(value: object) -> str:

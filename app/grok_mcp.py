@@ -1102,6 +1102,10 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                               "set_class_schedule (and create_class/update_class) take meetings: the class's weekly "
                               "meetings, [{\"day\": \"רביעי\", \"time\": \"20:30\"}] (day: a Hebrew or English day "
                               "name, or 0=Sunday..6=Saturday); they replace the whole list, [] means no fixed meeting. "
+                              "set_class_features (managers only; also create_class/update_class) takes class_features: "
+                              "what the class turns on for its students, [\"tutor.morning\"] for השיחה היומית (the daily "
+                              "talk); it replaces the whole list, [] turns it off for the class (a tier or an account's "
+                              "own exception may still give it). get_teacher_workspace shows each class's features. "
                               "A video with its transcript is one create_lesson_text: students see it on the "
                               "lesson's path as a video station at its pos, and pressing it plays the video at once "
                               "over the whole screen with the transcript as subtitles (no dialogue to practise). To "
@@ -1144,7 +1148,8 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
             "create_daily_video", "update_daily_video", "delete_daily_video", "create_lesson_video",
             "update_lesson_video", "delete_lesson_video", "create_lesson_text", "update_lesson_text",
             "delete_lesson_text", "reorder_lesson_content", "set_class_library_sections",
-            "set_class_schedule", "create_lesson_station", "update_lesson_station", "delete_lesson_station"],
+            "set_class_schedule", "set_class_features", "create_lesson_station", "update_lesson_station",
+            "delete_lesson_station"],
         class_id: int | None = None, name: str | None = None, subject: str | None = None,
         students: list[dict[str, str]] | None = None, teachers: list[str] | None = None,
         content_ids: list[str] | None = None, homeworks: list[dict[str, Any]] | None = None,
@@ -1153,7 +1158,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
         lines: list[list[Any]] | None = None, voices: list[str] | None = None, pos: int = 0, ord: int = 0,
         ordered_items: list[dict[str, Any]] | None = None, library_sections: list[str] | None = None,
         meetings: list[dict[str, Any]] | None = None, edition: str | None = None,
-        station_kind: str = "", body: str = "",
+        station_kind: str = "", body: str = "", class_features: list[str] | None = None,
     ) -> dict[str, Any]:
         current, store = actor(), auth()
         if current is None or store is None:
@@ -1183,7 +1188,7 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
                         students=students, teachers=teachers, content_ids=content_ids, homeworks=homeworks,
                         dailies=dailies, email=email, nickname=nickname, library_sections=library_sections,
                         meetings=meetings, topic_lessons=topic_map or None, daily_video_ids=daily_ids,
-                        edition=kept, collections=content_collections())
+                        edition=kept, features=class_features, collections=content_collections())
                     shown = plan.get("preview", {}).get("result", {}).get("edition") or derived
                     if shown and isinstance(plan.get("preview"), dict):
                         plan["preview"]["edition"] = shown

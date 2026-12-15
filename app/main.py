@@ -91,7 +91,7 @@ from . import tutor_agent
 from . import user_lookup
 from . import library as video_library
 from . import teacher_operations
-from .access import (CREATE_FEATURE_ACCESS, ENTITLEMENTS, FEATURES, MIGRATE_ACCESS_OVERRIDES, TIER_NAMES, effective_features, feature_table, TIERS, AccessChangeError, account_rows, change_tier, clean_overrides, what_opens,
+from .access import (CLASS_FEATURES, CREATE_FEATURE_ACCESS, ENTITLEMENTS, FEATURES, MIGRATE_ACCESS_OVERRIDES, TIER_NAMES, effective_features, feature_table, TIERS, AccessChangeError, account_rows, change_tier, clean_overrides, what_opens,
                      class_sections, has_permission, library_only, resolve_access)
 from . import class_management
 from .class_management import class_edition
@@ -1451,6 +1451,9 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         if getattr(a, "classes_edition_missing", False):
             setup.append({"what": "לטבלה classes אין עמודת מהדורה, ולכן המהדורה שנבחרה לכיתה לא נשמרת (הכיתה נשמרת, "
                                   "והמהדורה נקראת מהשלבים שלה).", "sql": class_management.MIGRATE_EDITION})
+        if getattr(a, "classes_features_missing", False):
+            setup.append({"what": "לטבלה classes אין עמודת אפשרויות, ולכן מה שסומן לכיתה (למשל השיחה היומית) לא נשמר "
+                                  "(שאר הכיתה נשמרת).", "sql": class_management.MIGRATE_FEATURES})
         if ranked is None:
             setup.append({"what": "הטבלה tutors לא קיימת ב-Supabase, ולכן אי אפשר לתת לתלמיד דרגת מדווח/ת (דגל 🚩 מתחת לציון).",
                           "sql": CREATE_TUTORS})
@@ -2910,12 +2913,16 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 raise HTTPException(400, "המהדורה אינה תקינה")
             if edition is None and id is None and not math:
                 edition = class_edition({"lessons": lessons}) or None
+            # what the class turns on for its students (access.CLASS_FEATURES); without it they stay as they are
+            features = body.get("features")
+            if features is not None and (not isinstance(features, list) or not set(features) <= set(CLASS_FEATURES)):
+                raise HTTPException(400, "אפשרות לא מוכרת לכיתה. רעננו ונסו שוב")
             plan = teacher_operations.prepare_class(
                 a, actor or {}, "create_class" if id is None else "update_class", class_id=id,
                 name=name, subject=subject, students=students, teachers=teachers,
                 content_ids=lessons, homeworks=homeworks,
                 dailies=(dailies if dailies is not None else ([] if id is None else None)),
-                library_sections=sections, meetings=meetings, edition=edition)
+                library_sections=sections, meetings=meetings, edition=edition, features=features)
             teacher_operations.apply_class(a, actor or {}, plan)
         except ClassConflict:
             raise HTTPException(409, f"כבר יש כיתה בשם {name}")

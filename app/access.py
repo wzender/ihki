@@ -112,6 +112,17 @@ FEATURES: dict[str, tuple[str, dict[str, bool], tuple[str, ...]]] = {
     "stations.recordings": ("הקלטות התלמידים מתחנות ההקלטה במסלול", {"admin": False, "student": False},
                             ("stations.recordings",)),
 }
+# The features a class may turn on for its students (the class editor's checkboxes, the class's "features"): a student
+# of a class that has one gets it whatever their tier says; their own exception (clean_overrides) still wins.
+CLASS_FEATURES = {"tutor.morning": "השיחה היומית"}
+
+
+def class_features(row: dict | None) -> list[str]:
+    """The features a class turns on for its students, without anything unknown."""
+    given = (row or {}).get("features") or []
+    return [k for k in CLASS_FEATURES if isinstance(given, (list, tuple)) and k in given]
+
+
 # a per-account exception (clean_overrides) of the same thing as a tier's feature
 OVERRIDE_OF_FEATURE = {"games.yalla_nedaber": "tutor", "games.all": "games", "practice": "practice", "path": "path",
                        **{k: k for k in ("games.verb", "games.eitan", "games.falling", "games.bubble", "games.camel",
@@ -316,6 +327,9 @@ def resolve_user_access(a: SupabaseAuth, user: dict, *, token: str = "",
     subject = str((assigned or {}).get("subject") or "")
     if "admin" in roles and subject in COURSE_SUBJECTS:
         permissions |= COURSE_PERMISSIONS
+    for c in mine:   # what the account's classes turn on for their students
+        for key in class_features(c):
+            permissions.update(FEATURES[key][2])
     for key, given in overrides.items():   # and to the features
         for permission in OVERRIDE_FEATURES.get(key, ()):
             (permissions.add if given else permissions.discard)(permission)

@@ -11,7 +11,7 @@ import hashlib
 import json
 from typing import Any
 
-from .access import class_sections, has_permission
+from .access import CLASS_FEATURES, class_features, class_sections, has_permission
 from .auth import AuthUnavailable, ClassConflict, SupabaseAuth
 from .class_management import (ClassManagementError, EMAIL, MAX_CLASS_NAME, MAX_NICKNAME,
                                normalize_class_name, normalize_student, meetings_text, normalize_meetings,
@@ -25,7 +25,7 @@ CLASS_OPERATIONS = frozenset({
     "create_class", "update_class", "delete_class", "add_student", "remove_student",
     "update_student_nickname", "set_class_content", "assign_homework", "remove_homework",
     "schedule_daily_video", "unschedule_daily_video", "assign_class_teacher",
-    "remove_class_teacher", "set_class_library_sections", "set_class_schedule",
+    "remove_class_teacher", "set_class_library_sections", "set_class_schedule", "set_class_features",
 })
 CONTENT_OPERATIONS = frozenset({
     "create_daily_video", "update_daily_video", "delete_daily_video",
@@ -34,8 +34,9 @@ CONTENT_OPERATIONS = frozenset({
     "create_lesson_station", "update_lesson_station", "delete_lesson_station",
 })
 OPERATIONS = CLASS_OPERATIONS | CONTENT_OPERATIONS
+# set_class_features too: what a class turns on (השיחה היומית) costs per conversation, so a manager decides it
 ADMIN_ONLY_CLASS_OPERATIONS = frozenset({"create_class", "delete_class", "assign_class_teacher",
-                                         "remove_class_teacher"})
+                                         "remove_class_teacher", "set_class_features"})
 MAX_HOMEWORKS = 100
 MAX_DAILIES = 400
 
@@ -184,6 +185,12 @@ def _normalized_row(row: dict[str, Any]) -> dict[str, Any]:
     result.update(emails=sorted(emails), nicknames=nicknames, teachers=teachers, lessons=lessons,
                   homeworks=normalized_homeworks, dailies=normalized_dailies,
                   subject=" ".join(str(result.get("subject") or "").split()))
+    if result.get("features") is not None:   # what the class turns on for its students
+        given = result["features"]
+        if not isinstance(given, list) or not all(isinstance(k, str) and k in CLASS_FEATURES for k in given):
+            raise TeacherOperationError("אפשרות לא מוכרת לכיתה. האפשרויות: " + ", ".join(
+                f"{k} ({v})" for k, v in CLASS_FEATURES.items()), code="class_features_invalid")
+        result["features"] = [k for k in CLASS_FEATURES if k in given]
     if clean_edition(result.get("edition")):   # the edition kept on the class (checked by prepare_class)
         result["edition"] = clean_edition(result["edition"])
     else:
@@ -200,6 +207,8 @@ def class_fingerprint(row: dict[str, Any]) -> str:
         value["meetings"] = row["meetings"]
     if clean_edition(row.get("edition")):   # nor a class without a kept edition
         value["edition"] = clean_edition(row["edition"])
+    if row.get("features"):   # nor one that turns nothing on
+        value["features"] = list(row["features"])
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":")).encode()).hexdigest()
 
@@ -220,6 +229,8 @@ def _public_class(row: dict[str, Any]) -> dict[str, Any]:
             "teachers": list(row.get("teachers") or []), "content_ids": list(row.get("lessons") or []),
             "homeworks": deepcopy(row.get("homeworks") or []), "scheduled_daily_videos": deepcopy(row.get("dailies") or []),
             "meetings": deepcopy(row.get("meetings") or []), "meetings_text": meetings_text(row.get("meetings")),
+            # what the class turns on for its students, e.g. tutor.morning (השיחה היומית)
+            "features": class_features(row), "features_names": [CLASS_FEATURES[k] for k in class_features(row)],
             "library_sections": class_sections(row),
             "library_sections_names": [library.label(item) for item in class_sections(row) if library.has_node(item)]}
 
@@ -242,9 +253,10 @@ def _ensure_unique_name(auth: SupabaseAuth, actor: dict[str, Any], name: str, cl
 
 
 def _diff(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[dict[str, Any]]:
-    keys = ("name", "subject", "edition", "emails", "nicknames", "teachers", "lessons", "homeworks", "dailies", "library_sections", "meetings")
-    return [{"field": key, "before": deepcopy((before or {}).get(key)), "after": deepcopy((after or {}).get(key))}
-            for key in keys if (before or {}).get(key) != (after or {}).get(key)]
+    keys = ("name", "subject", "edition", "emails", "nicknames", "teachers", "lessons", "homeworks", "dailies", "library_sections", "meetings", "features")
+    get = lambda row, key: (row or {}).get(key) or ([] if key == "features" else (row or {}).get(key))   # none = []
+    return [{"field": key, "before": deepcopy(get(before, key)), "after": deepcopy(get(after, key))}
+            for key in keys if get(before, key) != get(after, key)]
 
 
 def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, class_id: int | None = None,
@@ -255,7 +267,7 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
                   library_sections: list[str] | None = None, meetings: list[dict[str, Any]] | None = None,
                   topic_lessons: dict[str, str] | None = None,
                   daily_video_ids: set[int] | None = None, edition: str | None = None,
-                  collections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                  features: list[str] | None = None, collections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     if operation not in CLASS_OPERATIONS:
         raise TeacherOperationError("פעולת הכיתה אינה מורשית", code="class_operation_not_allowed", category="authorization")
     if operation in ADMIN_ONLY_CLASS_OPERATIONS:
@@ -282,6 +294,8 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
                  "lessons": list(content_ids or []), "homeworks": list(homeworks or []), "dailies": list(dailies or [])}
         if edition:
             after["edition"] = edition
+        if features is not None:
+            after["features"] = list(features)
         if library_sections is not None:
             after["library_sections"] = list(library_sections)
         if meetings is not None:
@@ -311,6 +325,9 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
         if library_sections is not None: after["library_sections"] = list(library_sections)
         if meetings is not None: after["meetings"] = list(meetings)
         if edition is not None: after["edition"] = edition   # "" takes it off: the lessons say it again
+        if features is not None and sorted(features) != sorted(before.get("features") or []):
+            _ensure_admin(actor)
+            after["features"] = list(features)
     elif operation in {"add_student", "remove_student", "update_student_nickname"}:
         student_email, student_nickname = normalize_student(email, nickname)
         emails = list(after.get("emails") or [])
@@ -340,6 +357,11 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
             raise TeacherOperationError("בחרו את מדורי הספרייה שהכיתה תראה (רשימה ריקה: אף מדור). "
                                         + library.choices(), code="library_sections_missing")
         after["library_sections"] = list(library_sections)
+    elif operation == "set_class_features":
+        if features is None:
+            raise TeacherOperationError("בחרו מה הכיתה פותחת לתלמידים שלה (רשימה ריקה: כלום). האפשרויות: " + ", ".join(
+                f"{k} ({v})" for k, v in CLASS_FEATURES.items()), code="class_features_missing")
+        after["features"] = list(features)
     elif operation == "set_class_schedule":
         if meetings is None:
             raise TeacherOperationError('כתבו את מפגשי הכיתה, למשל [{"day": "רביעי", "time": "20:30"}] (רשימה ריקה: אין מפגש קבוע)',
@@ -397,6 +419,8 @@ def apply_class(auth: SupabaseAuth, actor: dict[str, Any], plan: dict[str, Any])
                if after.get("library_sections") is not None else {}),
             **({"meetings": after["meetings"]}   # a class that never had meetings: a table made before them takes it
                if after.get("meetings") or (before or {}).get("meetings") else {})}
+    if after.get("features") or (before or {}).get("features"):   # likewise what it turns on for its students
+        more["features"] = list(after.get("features") or [])
     # likewise its edition: sent when it has one, or had one (taken off)
     edition = ({"edition": after.get("edition") or ""}
                if after.get("edition") or clean_edition((before or {}).get("edition")) else {})

@@ -1054,6 +1054,8 @@ create table public.classes (
   dailies    jsonb  not null default '[]',         -- the days of its daily videos: [{"video": id, "date": ...}]
   library_sections text[],                         -- the library sections its students see; null = שלב א only
   meetings   jsonb  not null default '[]',         -- when it meets each week: [{"day": 3, "time": "20:30"}], 0 = Sunday
+  edition    text,                                 -- the course edition it studies; null = its lessons' edition
+  features   text[] not null default '{}',         -- what it turns on for its students, e.g. tutor.morning (השיחה היומית)
   created_at timestamptz not null default now()
 );
 alter table public.classes enable row level security;
@@ -1071,7 +1073,9 @@ alter table public.classes add column if not exists nicknames jsonb not null def
                            add column if not exists dailies jsonb not null default '[]',
                            add column if not exists subject text not null default 'ערבית',
                            add column if not exists library_sections text[],
-                           add column if not exists meetings jsonb not null default '[]';
+                           add column if not exists meetings jsonb not null default '[]',
+                           add column if not exists edition text,
+                           add column if not exists features text[] not null default '{}';
 update public.classes set subject = 'ערבית' where subject = '';
 ```
 
