@@ -82,6 +82,7 @@ from .tutor import (BY_ID, DAILY_LIMIT, MAX_TEXT, MAX_TURNS, SCENARIOS, Tutor, T
                     TutorUnavailable, CREATE_TUTOR_CHATS, default_model as default_tutor_model, load_tutor,
                     vocabulary as tutor_vocabulary, scenario_of, spoken as tutor_spoken)
 from . import morning
+from . import letters as letters_game
 from .verb_game import VerbExerciseGenerator
 from .camel_race import race_items as camel_race_items, speech_of as camel_race_speech
 from .grok_mcp import build as build_grok_mcp, oauth_urls
@@ -5547,6 +5548,58 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                                                    "flags": len(issues), "unrelated": bool(result.get("unrelated"))})
             result["attempt_id"] = attempt_id
         return result
+
+    # אותיות הגרון (letters.py): the game's letters and words, a word said in the playback voice, and a recording of
+    # a word graded on the letter's own sound, with the sound heard in its place (the page shows it on the head)
+    @app.get("/api/letters", dependencies=[Depends(require("games.letters"))])
+    def letters_list():
+        return letters_game.public()
+
+    def letters_item(item: str):
+        if item not in letters_game.ITEM_IDS:
+            raise HTTPException(404, "no such word in the game")
+        return lab.BY_ID[item]
+
+    @app.get("/api/letters/audio/{item}", dependencies=[Depends(require("games.letters"))])
+    def letters_audio(item: str):
+        """The word in the playback voice; 503 tells the page there is no voice (it says so, the device's would be wrong)."""
+        found = letters_item(item)
+        if app.state.tts is None:
+            raise HTTPException(503, "tts not configured")
+        try:
+            data, _ = app.state.tts.wav(tts_arabic(*found["variants"][0]), RAEF_VOICE_ID)
+        except TTSUnavailable as e:
+            record_failure(app.state.auth, "text_to_speech")
+            raise HTTPException(503, str(e))
+        return Response(tts_lead_in(data), media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.post("/api/letters/score", dependencies=[Depends(require("games.letters"))])
+    def letters_score(tasks: BackgroundTasks, item: str = Form(...), letter: str = Form(...),
+                      audio: UploadFile = File(...), user: dict | None = Depends(signed_in)):
+        """{"score": the word's, "focus": {"expected", "heard", "score", "ok", "change"}, "heard_tr", "unrelated"}."""
+        found = letters_item(item)
+        if letter not in letters_game.BY_KEY:
+            raise HTTPException(404, "no such letter")
+        data = audio.file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "recording too long")
+        try:
+            wav = decode_audio(data)
+        except ValueError:
+            raise HTTPException(400, "could not decode audio")
+        if wav.size < 16_000 * 0.3:
+            return {"error": "too_short", "message": "לא נשמע דיבור. נסו שוב, קרוב יותר למיקרופון."}
+        phrase = lab.phrase(found)
+        refs = app.state.refs.get(phrase["key"], phrase) if app.state.refs else []
+        result = app.state.scorer.score(wav, phrase, refs)
+        if result.get("error"):
+            return {"error": result["error"], "message": result.get("message") or "לא הצלחנו לבדוק את ההקלטה. נסו שוב."}
+        focus = letters_game.focus_of(result, letter)
+        if user:
+            tasks.add_task(app.state.auth.log_event, "game", user, letters_game.BY_KEY[letter]["title"],
+                           {"cat": "letters", "item": item, "score": focus["score"], "ok": focus["ok"]})
+        return {"score": result.get("score"), "focus": focus, "heard_tr": result.get("heard_tr", ""),
+                "unrelated": bool(result.get("unrelated")), "tr": letters_game.tr_of(found)}
 
     @app.post("/api/flags")
     def flag(phrase_id: int = Form(...), audio: UploadFile = File(...), note: str = Form(""),

@@ -66,7 +66,7 @@ OVERRIDE_FEATURES = {"practice": ("practice.use", "exercises.use"), "games": ("g
                      "tutor": ("tutor.use",), "path": ("path.use",),
                      "games.verb": ("games.verb",), "games.eitan": ("games.eitan",),
                      "games.falling": ("games.falling",), "games.bubble": ("games.bubble",),
-                     "games.camel": ("games.camel",), "path.all_lessons": ("exercises.use_all",),
+                     "games.camel": ("games.camel",), "games.letters": ("games.letters",), "path.all_lessons": ("exercises.use_all",),
                      "library.all_sections": (),   # every library section, instead of the classes' own
                      "tutor.eleven_stt": ("tutor.eleven_stt",), "tutor.eleven_agent": ("tutor.eleven_agent",),
                      "tutor.all_scenarios": ("tutor.all_scenarios",), "tutor.morning": ("tutor.morning",),
@@ -84,6 +84,8 @@ FEATURES: dict[str, tuple[str, dict[str, bool], tuple[str, ...]]] = {
     "games.falling": ("אותיות נופלות", _ALL, ("games.falling",)),
     "games.bubble": ("פועל זמני", _ALL, ("games.bubble",)),
     "games.camel": ("מרוץ גמלים", _ALL, ("games.camel",)),
+    # אותיות הגרון (letters.py): new, so the managers' first, to try it before the students get it
+    "games.letters": ("אותיות הגרון", {"admin": True, "student": False}, ("games.letters",)),
     "practice": ("תרגול", _ALL, ("practice.use", "exercises.use")),
     "path": ("מסלול", _ALL, ("path.use",)),
     "path.all_lessons": ("כל השיעורים (לא רק של הכיתות)", {"admin": True, "student": False},
@@ -125,7 +127,7 @@ def class_features(row: dict | None) -> list[str]:
 
 # a per-account exception (clean_overrides) of the same thing as a tier's feature
 OVERRIDE_OF_FEATURE = {"games.yalla_nedaber": "tutor", "games.all": "games", "practice": "practice", "path": "path",
-                       **{k: k for k in ("games.verb", "games.eitan", "games.falling", "games.bubble", "games.camel",
+                       **{k: k for k in ("games.verb", "games.eitan", "games.falling", "games.bubble", "games.camel", "games.letters",
                                          "path.all_lessons", "library.all_sections", "tutor.eleven_stt",
                                          "tutor.eleven_agent", "tutor.all_scenarios", "tutor.morning",
                                          "tutor.cost", "stations.recordings")}}
@@ -421,7 +423,8 @@ def what_opens(a: SupabaseAuth, users: list[dict], rows: list[dict], levels_of, 
         has = lambda p: "*" in perms or p in perms
         flags = {"practice": "practice.use", "games": "games.use", "tutor": "tutor.use", "path": "path.use",
                  "games.verb": "games.verb", "games.eitan": "games.eitan", "games.falling": "games.falling",
-                 "games.bubble": "games.bubble", "games.camel": "games.camel", "path.all_lessons": "exercises.use_all",
+                 "games.bubble": "games.bubble", "games.camel": "games.camel", "games.letters": "games.letters",
+                 "path.all_lessons": "exercises.use_all",
                  "management": "management.access", "lab": "lab.access"}
         if me.get("denied"):
             out[user["id"]] = {"levels": [], "library": [], "denied": True, "overrides": me.get("overrides") or {},
