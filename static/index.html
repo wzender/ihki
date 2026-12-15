@@ -2197,7 +2197,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <div class="bubble-best" id="bubbleBest" hidden><span>🏆 שיא</span><b id="bubbleBestPoints">—</b></div>
     <button class="bubble-help" id="bubbleHelp" type="button" aria-label="הנחיות המשחק" title="הנחיות המשחק" hidden>?</button>
     <div class="bubble-beads" id="bubbleBeads" hidden aria-label="תוצאות במסבחה: ירוק ללא רמז, צהוב אחרי רמז ראשון, כתום אחרי רמז שני ואדום בכישלון"><svg class="misbaha-cord" viewBox="0 0 150 88" aria-hidden="true"><defs><linearGradient id="imamGold" x1="0" x2="1"><stop stop-color="#845308"/><stop offset=".28" stop-color="#f5ce57"/><stop offset=".58" stop-color="#b8790d"/><stop offset=".82" stop-color="#ffe68a"/><stop offset="1" stop-color="#744607"/></linearGradient></defs><path class="cord-shadow" d="M36 14H120Q134 14 134 25T120 36H36"/><path class="cord-base" d="M36 14H120Q134 14 134 25T120 36H36"/><path class="cord-weave-a" d="M36 14H120Q134 14 134 25T120 36H36"/><path class="cord-weave-b" d="M36 14H120Q134 14 134 25T120 36H36"/><path class="cord-glint" d="M36 14H120Q134 14 134 25T120 36H36"/><path class="cord-base" d="M36 36H27"/><rect class="imam" x="9" y="31" width="21" height="10" rx="5"/><rect class="tassel-cap" x="4" y="30" width="7" height="12" rx="2"/><path class="tassel-thread" d="M7 42Q8 55 2 75M7 42Q12 57 8 80M7 42Q16 58 15 82M7 42Q20 56 22 78M7 42Q24 53 29 73M7 42Q18 48 35 67M7 42Q13 62 3 84M7 42Q21 61 18 85"/></svg></div>
-    <div class="bubble-foot" id="bubbleFoot"><div class="bubble-listen" id="bubbleListen" aria-hidden="true"><i></i>מקשיב… אמרו עבר ואז עתיד</div><div class="bubble-hint" id="bubbleHint" hidden><small>רמז</small><span class="binyan" id="bubbleBinyan"></span><strong class="gizra" id="bubbleGizra"></strong><span class="past" id="bubblePast" hidden><small>עבר · הוא</small><b id="bubblePastText"></b><em id="bubblePastAr" lang="ar"></em></span></div></div>
+    <div class="bubble-foot" id="bubbleFoot"><div class="bubble-listen" id="bubbleListen" aria-hidden="true"><i></i>מקשיב… אמרו עבר ואז עתיד</div><div class="bubble-hint" id="bubbleHint" hidden><small>רמז</small><span class="binyan" id="bubbleBinyan"></span><strong class="gizra" id="bubbleGizra"></strong><span class="past" id="bubblePast" hidden><small>עבר · הוא</small><b id="bubblePastText"></b></span></div></div>
     <div class="meta"><span id="counter"></span></div>
     <div class="progress" id="progress" hidden><i id="progressBar"></i></div>
     <div class="donehint" id="doneHint" hidden></div>
@@ -2455,7 +2455,6 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     <button class="lreveal" id="learnReveal">נסו להיזכר, ואז הקישו לגילוי</button>
     <div class="lback" id="learnBack" hidden>
       <p class="ltr" id="learnTr"></p>
-      <p class="lar" id="learnAr" lang="ar" dir="rtl"></p>
       <div class="lplay">
         <button class="mic" id="learnPlay" title="השמעת המילה" aria-label="השמעת המילה"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg></button>
         <button class="btn" id="learnSlow" title="השמעה לאט">לאט</button>
@@ -4058,7 +4057,7 @@ function drawTutorList(box){   // יאללה נדבר: open scenarios from the f
   if(!open.length) box.append(mark("","התרחיש הראשון ייפתח כשתתחילו את השיעור הראשון 💛","p"));
   for(const s of open){
     const isHere=s.lesson===here, b=mark("now tc-card"+(isHere?" here":""),"",  "button"), face=mark("tc-avatar","","span"), lesson=ALL_LESSONS.find(l=>l.id===s.lesson), title=mark("tc-title","","span");
-    face.lang="ar"; face.textContent=s.ar.replace(/^(ابو|امّ|ام|ال)\s*/,"").charAt(0)||s.ar.charAt(0);
+    face.textContent=tcInitial(s);
     title.append(mark("",s.title,"b")); if(isHere){ title.append(mark("tc-here","📍 אתם כאן","span")); b.setAttribute("aria-current","step"); }
     b.append(face,title,mark("",`${lessonName(lesson)} · ${s.desc}`,"small"));
     b.onclick=()=>openTutorChat(s); box.append(b);
@@ -4066,17 +4065,19 @@ function drawTutorList(box){   // יאללה נדבר: open scenarios from the f
   const shut=all.length-open.length;
   if(shut>0) box.append(mark("tc-intro",`עוד ${shut} תרחישים ייפתחו כשתתחילו את השיעורים הבאים`,"p"));
 }
+/* The character's avatar: the first letter of their Hebrew name, without אבו / אם (the student reads no Arabic script). */
+function tcInitial(s){ const who=String(s.who||"").replace(/^(אבו|אום|אם|אל)\s+/,"").trim(); return who.charAt(0)||String(s.who||"").charAt(0); }
 function openTutorChat(s){
   closeTutorChat();
   const root=mark("tc","","section"); root.setAttribute("role","dialog"); root.setAttribute("aria-label",`יאללה נדבר · ${s.title}`);
   root.innerHTML=`<header class="tc-head"><button class="tc-close" type="button" aria-label="יציאה מהשיחה">→</button>
-    <span class="tc-avatar" lang="ar" aria-hidden="true"></span>
+    <span class="tc-avatar" aria-hidden="true"></span>
     <div class="tc-who"><b></b><small></small></div><button class="tc-auto" type="button" hidden></button><button class="tc-call" type="button" hidden aria-label="שיחה קולית חיה" title="שיחה קולית חיה (ניסיון)">📞</button><span class="tc-count"></span></header>
     <div class="tc-log" aria-live="polite"></div>
     <footer class="tc-foot"><p class="tc-live" hidden></p>
       <form class="tc-type"><input type="text" dir="auto" maxlength="300" enterkeyhint="send" autocomplete="off" placeholder="כתבו בערבית או הקליטו" aria-label="ההודעה שלכם"><button class="tc-mic" type="submit"></button></form></footer>`;
   document.body.append(root); document.body.classList.add("tutor-chat");
-  root.querySelector(".tc-head .tc-avatar").textContent=s.ar.replace(/^(ابو|امّ|ام|ال)\s*/,"").charAt(0)||s.ar.charAt(0);
+  root.querySelector(".tc-head .tc-avatar").textContent=tcInitial(s);
   root.querySelector(".tc-who b").textContent=s.who;
   root.querySelector(".tc-who small").textContent=`${(ALL_LESSONS.find(l=>l.id===s.lesson)||{}).name||""} · ${s.title}`;
   const pop=mark("tc-pop","","div"); pop.hidden=true; root.append(pop);
@@ -4297,7 +4298,7 @@ function tcFix(after,fix){   // under the student's message, once: what they sai
   n.append(mark("tc-fix-head","✎ תיקון","small"));
   if(said) n.append(line("wrong","✗","אמרתם:",said));
   n.append(line("right","✓","נכון:",fix.tr||""));
-  if(fix.note) n.append(mark("tc-why",fix.note,"p"));
+  if(fix.note) n.append(mark("tc-why",heOnly(fix.note),"p"));   // an Arabic word the model wrote in Arabic script, in Hebrew letters
   after.classList.add("fixed"); after.after(n);
 }
 async function tcStart(gender){
@@ -5647,7 +5648,7 @@ function learnCard(){
 }
 function learnShow(){
   const p=phraseOf(learning.queue[0]);
-  setTr($("learnTr"),p.tr); $("learnAr").textContent=p.ar_pointed||p.ar;
+  setTr($("learnTr"),p.tr);   // the word in Hebrew letters only: the student reads no Arabic script
   $("learnBack").hidden=false; $("learnReveal").hidden=true; $("learnActs1").hidden=true; $("learnActs2").hidden=false;
   learnPlay(false);
 }
@@ -5690,7 +5691,7 @@ async function runLearnDrive(){
     await sayHe(speakable(p.he_say||p.he)); if(!on()) break;
     $("learnDriveStatus").textContent="נסו להיזכר בערבית";
     await pause(1100); if(!on()) break;
-    setTr($("learnTr"),p.tr); $("learnAr").textContent=p.ar_pointed||p.ar; $("learnBack").hidden=false;
+    setTr($("learnTr"),p.tr); $("learnBack").hidden=false;
     $("learnDriveStatus").textContent="התשובה בערבית";
     const a=await answer; if(!on()) break;
     if(a) await playUrl(a.url,true); else await speakLocal(p.ar_pointed||p.ar,"ar");
@@ -6096,7 +6097,7 @@ function showBubblePast(){
   if(!bubbleCat()||home||bubblePastShown) return;
   showBubbleHint(); bubblePastShown=true; const p=phraseOf(cur.id);
   setTr($("bubblePastText"),(p.tr||"").split(",",1)[0].trim());
-  $("bubblePastAr").textContent=(p.ar||"").split("،",1)[0].trim(); $("bubblePast").hidden=false; setBubbleTone("orange");
+  $("bubblePast").hidden=false; setBubbleTone("orange");
 }
 function pauseBubble(){
   if(bubbleTimer){ clearTimeout(bubbleTimer); bubbleTimer=null; }
