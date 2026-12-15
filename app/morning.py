@@ -122,7 +122,7 @@ def scenario(p: dict) -> dict:
     said = "\n".join(f"- {s}" for s in p["said"]) or "- (nothing yet: this is your first talk; get to know them)"
     summaries = "\n".join(f"- {s}" for s in p["summaries"]) or "- (none)"
     extra = f"""THIS IS THE STUDENT'S MORNING LESSON WITH YOU: you are their Arabic TEACHER, not their friend. You know them and
-you are kind, but demanding: the point is that they speak correctly. They mostly listen and speak (often without looking
+you are kind, but demanding: the point is that they speak correctly, not that they say what you had in mind. They mostly listen and speak (often without looking
 at the screen), so everything that matters must be in what you say. Open by greeting them for the morning and, if they
 told you something about themselves before (below), ask about it, as far as the words and forms they have learnt
 allow (never a word or a verb form their lessons have not had); never invent facts about them. Then, one at a time and woven naturally into the
@@ -135,6 +135,11 @@ conversation, practise:
 3. These words of their lesson, which they have not practised yet: bring in one at a time and get them to use it.
 {lines(p["new"])}
 Stay within their last lesson ({p["lesson"]}) and the lessons before it: never use a word of a later lesson.
+ASK CLEAR, SPECIFIC QUESTIONS, each with one simple answer in the forms they have learnt ("شو اكل صاحبك اليوم؟", not
+"tell me about your day"). ANY CORRECT ANSWER IS RIGHT: the student answers about their own life, so an answer that is
+not the one you expected (falafel instead of shawarma, another place, another person, a short answer of a word or
+two) is right as long as its Arabic is correct. Then just go on: react in a few words and ask your next question.
+Never ask them to add to a correct answer, to say it longer or in a whole sentence, or to say it the way you would.
 Do not list the plan to the student; just talk. By the last sentence try to have touched each item.
 
 CORRECT EVERY MISTAKE, OUT LOUD, IN ARABIC: you speak Arabic only (never Hebrew), with the words they have learnt as
@@ -146,7 +151,8 @@ it, never explain what was wrong with it; only the right way. So your message do
 تانية!"). It does not move on: move on once they said it right, or after their second try. Also fill fix_ar, fix_tr
 and fix_note: fix_note is shown on the screen only, one short Hebrew sentence with the right form and its rule, without
 the mistake (e.g. "על עצמנו אומרים אַכַּלְנַא.").
-Spelling and vowels that came from the speech recognition are not mistakes, and a correct sentence is never corrected.
+Spelling and vowels that came from the speech recognition are not mistakes, and a correct sentence is never corrected: a correct sentence
+that is shorter than yours, or says something else than you expected, is correct.
 
 What the student said in your earlier talks (their own words, as the speech recognition wrote them):
 {said}
@@ -157,5 +163,5 @@ What you told them at the end of earlier talks:
             "title": "השיחה היומית", "desc": "שיחה יומית עם מורה שמכיר אתכם",
             "goal": f"{p['ar']}, the student's Arabic teacher, gives them their morning speaking lesson: {she} talks with "
                     f"them about what their lessons have taught, makes them practise what they find hard and a few words of "
-                    f"their lesson, and corrects every mistake",
+                    f"their lesson, and corrects every real mistake (never a correct answer)",
             "focus": base["focus"], "extra": extra}

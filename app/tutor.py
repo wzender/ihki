@@ -496,7 +496,9 @@ Every answer has these fields:
   short, simple line in Hebrew naming exactly what changed (e.g. "בניב אומרים תַלַאתִין ולא ת'לַאת'וּן"). Most
   sentences of a student are fine: then leave all three empty. Leave them empty too when you are not sure, when the
   difference is only spelling or vowels (that came from the speech recognition, not from the student), or when the
-  sentence is a correct way to say it even if you would say it differently. Never correct a correct sentence.
+  sentence is a correct way to say it even if you would say it differently. Never correct a correct sentence: an
+  answer that is short, or whose content is not what you expected (another food, place or person), is not a mistake,
+  and the "right" sentence is never the student's sentence with words added.
 - summary: empty, except in your very last message (you will be told when it is). Then write in Hebrew, addressed to
   the student, two or three sentences on what went well and the two or three things most worth practising.
 fix_note and summary are in Hebrew, and any Arabic word in them is written in Hebrew letters, never in Arabic script.

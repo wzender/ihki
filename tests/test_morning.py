@@ -153,3 +153,13 @@ def test_the_tutors_words_end_ة_in_ה_and_say_which_uncle():
     assert uncle_side("خالي", "דודי (מצד אמא)") == "דודי (מצד אמא)" and uncle_side("خالد", "חאלד") == "חאלד"
     prompt = system_prompt(BY_ID["l1"], "m")
     assert "never א (חַארַה" in prompt and "דוד (מצד אמא)" in prompt
+
+
+def test_the_morning_teacher_takes_any_correct_answer_and_does_not_ask_for_more():
+    """Feedback: a correct answer that is not the expected one (falafel for shawarma) or is short is not corrected."""
+    sc = morning.scenario(morning.plan([said(L2[1], 40)], EARLIER))
+    prompt = system_prompt(sc, "f")
+    assert "SPECIFIC QUESTIONS" in prompt and "ANY CORRECT ANSWER IS RIGHT" in prompt
+    assert "Never ask them to add to a correct answer" in prompt
+    assert "never the student's sentence with words added" in prompt
+    assert "never a correct answer" in sc["goal"]
