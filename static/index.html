@@ -6325,7 +6325,7 @@ function litWord(into,w){
 const hasWhy=r=>r.words.some(w=>(w.letters||[]).some(l=>l.why));
 const WHY_HINT=(matchMedia("(hover:none)").matches?"הקישו על":"עמדו עם העכבר על")+" הגה עם קו מנוקד כדי לקבל הסבר";
 function showWhy(el,l){   // the bubble over the letter, or under it when there is no room above
-  const tip=$("whyTip"); tip.innerHTML=""; tip.append(mark("",l.why,"b")); if(l.tip) tip.append(mark("",l.tip));
+  const tip=$("whyTip"); tip.innerHTML=""; tip.append(mark("",heOnly(l.why),"b")); if(l.tip) tip.append(mark("",heOnly(l.tip)));
   tip.hidden=false;
   if(matchMedia("(hover:none), (max-width:520px)").matches){ tip.style.left=tip.style.top=""; return; }
   const r=el.getBoundingClientRect(), w=tip.offsetWidth, h=tip.offsetHeight;
@@ -6678,7 +6678,11 @@ const DAILY_GOAL=5, COMBO_AT=[3,5,10,15,20,30];
 let goldRun=0, pushMoment=false;
 const CHEERS=[["برافو!","בְּרַאבוֹ!"],["يا سلام!","יַא סַלַאם!"],["ممتاز!","מֻמְתַאז!"],["عاش!","עַאש!"],["ولا أحلى!","וַלַא אַחְלַא!"],["زي العسل!","זַיّ אֵלְעַסַל!"]];
 const cheer=()=>CHEERS[Math.floor(Math.random()*CHEERS.length)];
-const cheerLine=([ar,tr])=>`${tr} · ${ar}`;
+const cheerLine=([ar,tr])=>tr;   // the student reads Arabic only in Hebrew letters
+/* Text for the student without Arabic script: a "(ح)" after a letter's Hebrew name is dropped, and any other Arabic
+   letter is written as the course writes it in Hebrew letters (ح ח, خ ח', ع ע, ض דֿ...); its vowel signs go. */
+const HE_OF_AR={"ا":"א","أ":"א","إ":"א","آ":"א","ء":"א","ئ":"א","ؤ":"א","ى":"א","ب":"ב","ت":"ת","ث":"ת'","ج":"ג'","ح":"ח","خ":"ח'","د":"ד","ذ":"ד'","ر":"ר","ز":"ז","س":"ס","ش":"ש","ص":"צ","ض":"דֿ","ط":"ט","ظ":"ט'","ع":"ע","غ":"ע'","ف":"פ","ق":"ק","ك":"כ","ل":"ל","م":"מ","ن":"נ","ه":"ה","ة":"ה","و":"ו","ي":"י","؟":"?","،":","};
+const heOnly=text=>String(text||"").replace(/\s*\([\u0600-\u06FF\s\/]+\)/g,"").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[\u0600-\u06FF]/g,c=>HE_OF_AR[c]||"");
 function todaySaid(){ const d=store.get("ihki.todaySaid",null); return d&&d.day===today()&&Array.isArray(d.ids)?d.ids:[]; }
 function noteToday(id){   // the different sentences said today; hit: this one reached the day's goal
   const ids=todaySaid(); if(ids.includes(id)) return {n:ids.length,hit:false};
@@ -7032,8 +7036,8 @@ function render(r){
   pill.textContent= r.unrelated ? "משפט אחר?" : s>=EXCELLENT?"מצוין": s>=60?"כמעט":"נסו שוב";
   const ch=$("cheer"); ch.replaceChildren(); ch.hidden=!(s>=EXCELLENT&&!r.unrelated);
   if(!ch.hidden){
-    const [ar,tr]=cheer(), main=mark("","","b"), original=mark("",ar,"small");
-    setTr(main,tr); original.lang="ar"; ch.append(main,original);
+    const [,tr]=cheer(), main=mark("","","b");
+    setTr(main,tr); ch.append(main);
   }
 
   $("words").hidden=true;
@@ -7053,16 +7057,15 @@ function render(r){
   for(const t of r.tips){
     const li=document.createElement("li");
     const what=document.createElement("span"); what.className="what";
-    what.append(t.title+" במילה "+(t.word_tr||"")+" ");
-    const w=document.createElement("span"); w.className="ar"; w.lang="ar"; w.textContent=t.word; what.append(w);
-    const body=document.createElement("span"); body.textContent=t.text;
+    what.append(heOnly(t.title)+" במילה "+(t.word_tr||""));   // the word in Hebrew letters only
+    const body=document.createElement("span"); body.textContent=heOnly(t.text);
     li.append(what,body); tips.appendChild(li);
   }
   if(r.issues.length){
     const li=document.createElement("li");
     const what=document.createElement("span"); what.className="what"; what.textContent=r.tips.length?"עוד הגאים לא מדויקים":"מה לא היה מדויק";
     const body=document.createElement("span");
-    setTr(body,r.issues.map(i=>`${i.sound} ב״${i.word_tr}״ (${i.score})`+(i.missing?" – לא נשמעה":i.heard?` – נשמע כמו ${i.heard}`:"")).join(" · "));
+    setTr(body,r.issues.map(i=>`${heOnly(i.sound)} ב״${i.word_tr}״ (${i.score})`+(i.missing?" – לא נשמעה":i.heard?` – נשמע כמו ${heOnly(i.heard)}`:"")).join(" · "));
     li.append(what,body); tips.appendChild(li);
   }
   if(!r.unrelated && !r.tips.length && !r.issues.length){
@@ -7351,7 +7354,6 @@ function drawAnalyzedAnswer(r){
     main.append(pair);
   });
   card.replaceChildren(showHeard?mark("analysis-key","מתחת למילה שלא נשמעה נכון: מה המערכת שמעה","small"):mark("analysis-key","התשובה","small"),main);
-  card.append(mark("ar",cur.ar_pointed||cur.ar,"small"));
   if(cur.read) card.append(mark("he",cur.he,"small"));
   card.classList.add("revealed","scored"); card.removeAttribute("role"); card.removeAttribute("tabindex"); card.removeAttribute("aria-label"); card.onclick=null; card.onkeydown=null;
   $("hintLabel").textContent=showHeard?(hasWhy(r)?WHY_HINT:"התשובה וניתוח ההגייה"):"התשובה";
@@ -7367,7 +7369,7 @@ function drawWordReveals(){
     const word=mark("",""); setTr(word,token); videoWord(word,token,()=>button.classList.contains("revealed"));
     if(k) main.append(" "); main.append(word);
   });
-  if(!cur.read){ const ar=mark("ar",cur.ar_pointed||cur.ar,"small"); ar.setAttribute("aria-hidden","true"); button.append(ar); }
+
   button.onclick=()=>revealWord(button); box.append(button);
   button.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); revealWord(button); } };
   $("hintLabel").textContent=cur.read?"לחצו על הכרטיסייה כדי לגלות את התרגום לעברית":"לחצו על הכרטיסייה כדי לגלות את התרגום לערבית";
