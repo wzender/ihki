@@ -163,3 +163,13 @@ def test_the_morning_teacher_takes_any_correct_answer_and_does_not_ask_for_more(
     assert "Never ask them to add to a correct answer" in prompt
     assert "never the student's sentence with words added" in prompt
     assert "never a correct answer" in sc["goal"]
+
+
+def test_the_morning_teacher_moves_through_the_plan_and_mends_the_students_own_sentence():
+    """Feedback: the talk stayed on the student's work and never got to the plan, and an "I" sentence was "corrected"
+    into "you"."""
+    sc = morning.scenario(morning.plan([said(L2[1], 40)], EARLIER))
+    prompt = system_prompt(sc, "f")
+    assert "The greeting is one exchange only" in prompt and "at most two exchanges on an item" in prompt
+    assert "never ask again a question you already asked" in prompt
+    assert "THE RIGHT SENTENCE IS THE STUDENT'S OWN, MENDED" in prompt and 'stays "I"' in prompt
