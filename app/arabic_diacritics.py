@@ -58,7 +58,9 @@ def _point_word(word: str, ipa_word: str) -> str:
             between = range(letter_i + 1, next_letter_i)
             # A final ta marbuta / h carries its spoken ending (qahwe, madrase).
             ending = next((i for i in between if letters[i] in "ةه" and i == len(letters) - 1), None)
-            if ending is not None:
+            # ...but an -a stays on the letter before it, the ة bare: a fatha on ة is read -ata/-atun (feedback #104:
+            # حارة said "ḥāratun"), the bare ة at the end is the pausal -a
+            if ending is not None and following != "a":
                 target = ending
             marks.setdefault(target, []).append(_VOWEL_MARK[following])
         else:

@@ -362,17 +362,17 @@ def test_the_tutors_messages_are_said_by_elevenlabs_in_the_parts_voice_each_time
         r = c.get(f"/api/tutor/say/{man['id']}/0", headers=bearer("teacher"))
         assert r.status_code == 200 and r.content == b"RIFF-palman01" and r.headers["x-tts-provider"] == "elevenlabs.io"
         assert r.headers["content-type"] == "audio/mpeg"   # the full model in 44.1 kHz MP3, as the voice's own sample
-        assert voices == [("كيف حالك؟", "palman01")]   # the message's own Arabic
+        assert voices == [("كيف حالَكْ؟", "palman01")]   # the message's own Arabic, the "you" voiced as its reading has it
         again = c.get(f"/api/tutor/say/{man['id']}/0", headers=bearer("teacher"))
         assert len(voices) == 2 and "no-store" in again.headers["cache-control"]   # no cache: said anew each time
         assert c.get(f"/api/tutor/say/{man['id']}/1", headers=bearer("teacher")).status_code == 404   # no such message yet
         kept = c.app.state.tutor._chats[man["id"]]
-        assert kept.tts_chars == 2 * len("كيف حالك؟") and kept.tts_cost > 0   # each play is billed: both are counted
+        assert kept.tts_chars == 2 * len("كيف حالَكْ؟") and kept.tts_cost > 0   # each play is billed: both are counted
         assert "x-tutor-usage" not in again.headers   # the summary's line is brought up to date only once it has ended
         kept.done = True   # the goodbye, said after the summary: a manager's line counts its voice too
         import json
         late = json.loads(c.get(f"/api/tutor/say/{man['id']}/0", headers=bearer("teacher")).headers["x-tutor-usage"])
-        assert late["tts_chars"] == 3 * len("كيف حالك؟") and late["eleven_cost"] > 0
+        assert late["tts_chars"] == 3 * len("كيف حالَكْ؟") and late["eleven_cost"] > 0
         woman = start(c, scenario="l3").json()   # רובה
         assert c.get(f"/api/tutor/say/{woman['id']}/0", headers=bearer("teacher")).content == b"RIFF-palwoman1"
 
@@ -627,8 +627,8 @@ def test_a_corrected_sentence_is_said_right_before_the_reply(voices):
         c.post("/api/tutor/turn", json={"id": chat["id"], "text": "شكرا"}, headers=bearer("teacher"))
         c.get(f"/api/tutor/say/{chat['id']}/1", headers=bearer("teacher"))
         c.get(f"/api/tutor/say/{chat['id']}/2", headers=bearer("teacher"))
-    assert voices[0][0] == "انا اكلت شاورما. كيف حالك؟"   # the correction heard, then the reply
-    assert voices[1][0] == "كيف حالك؟"   # a sentence without a mistake: the reply alone
+    assert voices[0][0] == "انا اكلت شاورما. كيف حالَكْ؟"   # the correction heard, then the reply
+    assert voices[1][0] == "كيف حالَكْ؟"   # a sentence without a mistake: the reply alone
 
 
 def test_a_dagesh_only_in_bet_kaf_and_the_vowel_vav_a_doubled_letter_takes_the_shadda():
@@ -736,3 +736,13 @@ def test_a_recordings_billed_length_is_where_its_last_word_ended():
     from app.tts import audio_seconds
     assert audio_seconds({"words": [{"text": "مرحبا", "end": 0.8}, {"text": " ", "end": 1.0}, {"text": "كيفك", "end": 2.35}]}, 99) == 2.35
     assert audio_seconds({"text": ""}, 12_000) == 3.0   # no timings: the size at a browser recording's rate
+
+
+def test_the_you_pronoun_is_said_as_its_reading_has_it_to_a_man_or_a_woman():
+    """#104: חבריך written to a woman was said "ṣāḥbak": the voice reads a bare ك as -ak."""
+    from app.tutor import voiced_you
+    assert voiced_you("كيف صاحبك؟", "כִּיף צַאחְבִּ-כּ?") == "كيف صاحبِكْ؟"
+    assert voiced_you("كيف حالك", "כִּיף חַאלַ-כּ") == "كيف حالَكْ"
+    assert voiced_you("شو اسمك", "שוּ אִסְמֵכּ") == "شو اسمِكْ"
+    assert voiced_you("كمان مرّة", "כַּמַאן מַרّה") == "كمان مرّة"   # a ك that is no pronoun: as it was
+    assert voiced_you("كيف حالك", "כִּיף") == "كيف حالك"   # not as many words: as it was

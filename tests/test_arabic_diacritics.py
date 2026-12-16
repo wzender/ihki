@@ -182,3 +182,11 @@ def test_the_voice_gets_huwwe_and_hiyye_respelled_but_the_page_does_not():
     assert tts_arabic("هوّ؟", "h u w w e") == "هوّة؟"
     assert tts_arabic("هيّ", "h i j j e") == "هِيِّي"
     assert tts_arabic("هوّ", "h u") == point_arabic("هوّ", "h u")   # another reading: untouched
+
+
+def test_a_final_ta_marbuta_read_a_stays_bare_for_the_voice():
+    """#104: حارة was said "ḥāratun": a fatha on ة is read -at; the -e of قهوة keeps its kasra on ة."""
+    from app.arabic_diacritics import tts_arabic
+    assert tts_arabic("حارة", "ħ aː r a") == "حَارَة"
+    assert tts_arabic("الحارة", "l ħ aː r a") == "الْحَارَة"
+    assert tts_arabic("قهوة", "ʔ a h w e") == "قَهْوةِ"

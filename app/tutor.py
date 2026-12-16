@@ -550,16 +550,43 @@ def for_viewer(turn: dict, manager: bool) -> dict:
     return turn if manager or "usage" not in turn else {k: v for k, v in turn.items() if k != "usage"}
 
 
+_KAF_END = re.compile(r"([א-ת])([\u05b0-\u05c7\u0651]*)[כך][\u05b0-\u05c7]*$")
+_KAF_VOWEL = {"\u05b7": "\u064e", "\u05b8": "\u064e", "\u05b4": "\u0650", "\u05b5": "\u0650", "\u05b6": "\u0650"}
+
+
+def voiced_you(ar: str, tr: str) -> str:
+    """The Arabic as the voice should read it: a word ending in the pronoun ك ("you", "your") gets the vowel before it
+    from its reading in Hebrew letters, -ak to a man and -ik/-ek to a woman (صاحبَكْ, صاحبِكْ), and a sukun on the ك.
+    Without it the voice reads every such word as -ak (feedback #104: חבריך said to a woman as "ṣāḥbak").
+    Unchanged when the two do not have as many words, or a word's reading has no clear vowel before its כּ."""
+    ars, trs = ar.split(), tr.split()
+    if len(ars) != len(trs):
+        return ar
+    out = []
+    for a, t in zip(ars, trs):
+        tail = a[len(a.rstrip(PUNCT + "?")):]
+        core = TASHKEEL.sub("", a[:len(a) - len(tail)] if tail else a)
+        m = _KAF_END.search(t.replace("-", "").rstrip(PUNCT + "?"))
+        mark = next((_KAF_VOWEL[c] for c in (m.group(2) if m else "") if c in _KAF_VOWEL), "")
+        if len(core) >= 2 and core.endswith("ك") and mark:
+            a = core[:-2] + core[-2] + mark + "كْ" + tail
+        out.append(a)
+    return " ".join(out)
+
+
 def spoken(chat, n: int, part: str = "") -> str:
     """What the tutor says aloud for its `n`th message: the message's Arabic, and before it, when the student's sentence
     it answers was corrected, the right sentence alone (no word the student has not learnt), so it is heard said right.
     The morning talk's teacher corrects in its own message, in Arabic (the voice speaks Arabic only), so it is said as
     it is."""
     i = [k for k, e in enumerate(chat.log) if e.get("from") == "tutor"][n]
-    text = str(chat.log[i].get("ar") or "").strip()
+    said = chat.log[i]
+    text = str(said.get("ar") or "").strip()
+    text = voiced_you(text, " ".join(w.get("tr", "") for w in said.get("words") or []) or str(said.get("tr") or ""))
     before = chat.log[i - 1] if i else {}
     fix = (before.get("fix") or {}) if before.get("from") == "student" else {}
     right = str(fix.get("ar") or "").strip().rstrip(".!?؟")
+    right = voiced_you(right, str(fix.get("tr") or "").strip().rstrip(".!?؟"))
     if not right:
         return "" if part == "fix" else text
     if chat.sc and chat.sc.get("id") == "morning":
