@@ -3167,3 +3167,35 @@ def test_a_you_written_for_both_is_said_as_the_one_the_brackets_name(site):
     assert r["other"] == "המורה שלו" and r["pointed"] == "שֶׁלָּךְ"
     assert r["two"] == "הספר שֶׁלְּךָ, והעט שֶׁלָּךְ."
     assert r["noun"] == "חברֵךְ" and r["uncle"] == "דוֹדִי פתח"
+
+
+# a player that never answers (a filtered network's white page), and one that answers as Vimeo's does, only late
+VIDEO_STUCK = """
+await sleep(1500); VIDEO_WAIT=600;
+out.pages=[videoPage("https://player.vimeo.com/video/1011780409?h=d46ac373c8&dnt=1"),videoPage("https://player.vimeo.com/video/1011780409?dnt=1"),
+  videoPage("https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0&enablejsapi=1"),videoPage("data:text/html,x")];
+out.watched=[VIDEO_PLAYER.test("https://player.vimeo.com/video/1?dnt=1"),VIDEO_PLAYER.test("https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0"),VIDEO_PLAYER.test("data:text/html,x")];
+const note=()=>document.getElementById("videoStuck");
+playVideo({title:"סרטון",embed:"data:text/html,"+encodeURIComponent("<body style='background:#fff'>")},true);
+videoWatch(document.querySelector("#videoBox iframe"),true);
+await sleep(300); out.early=!!note();
+await sleep(600); out.shown=!!note()&&note().textContent;
+note().querySelector("button").click(); out.hidden=!note();
+document.getElementById("videoClose").click();
+const late="data:text/html,"+encodeURIComponent(`<script>/*vimeo*/ setTimeout(()=>addEventListener("message",e=>{ if(JSON.parse(e.data).method==="getCurrentTime") parent.postMessage(JSON.stringify({method:"getCurrentTime",value:0}),"*"); }),900)<\\/script>`);
+playVideo({title:"סרטון",embed:late},true);
+videoWatch(document.querySelector("#videoBox iframe"),true);
+await sleep(800); out.lateShown=!!note();
+await sleep(1500); out.lateGone=!note();
+document.getElementById("videoClose").click(); await sleep(1200); out.closedNone=!note();
+"""
+
+
+def test_a_player_that_never_loads_says_so_and_gives_the_videos_own_page(site):
+    site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
+    r = site("dana@x.com", VIDEO_STUCK)
+    assert r["pages"] == ["https://vimeo.com/1011780409/d46ac373c8", "https://vimeo.com/1011780409",
+                          "https://www.youtube.com/watch?v=abcdefghijk", ""]
+    assert r["watched"] == [True, True, False]
+    assert not r["early"] and "הסרטון לא נטען?" in r["shown"] and "Wi-Fi" in r["shown"] and r["hidden"]
+    assert r["lateShown"] and r["lateGone"] and r["closedNone"]
