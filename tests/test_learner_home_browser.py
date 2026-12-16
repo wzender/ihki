@@ -3182,11 +3182,12 @@ await sleep(300); out.early=!!note();
 await sleep(600); out.shown=!!note()&&note().textContent;
 note().querySelector("button").click(); out.hidden=!note();
 document.getElementById("videoClose").click();
-const late="data:text/html,"+encodeURIComponent(`<script>/*vimeo*/ setTimeout(()=>addEventListener("message",e=>{ if(JSON.parse(e.data).method==="getCurrentTime") parent.postMessage(JSON.stringify({method:"getCurrentTime",value:0}),"*"); }),900)<\\/script>`);
+const late="data:text/html,"+encodeURIComponent(`<script>/*vimeo*/ let up=false; addEventListener("message",e=>{ const d=JSON.parse(e.data); if(d.up) up=true; if(up&&d.method==="getCurrentTime") parent.postMessage(JSON.stringify({method:"getCurrentTime",value:0}),"*"); })<\\/script>`);
 playVideo({title:"סרטון",embed:late},true);
-videoWatch(document.querySelector("#videoBox iframe"),true);
-await sleep(800); out.lateShown=!!note();
-await sleep(1500); out.lateGone=!note();
+const frame=document.querySelector("#videoBox iframe"); videoWatch(frame,true);
+await sleep(1200); out.lateShown=!!note();
+frame.contentWindow.postMessage(JSON.stringify({up:true}),"*");   // the player loads at last
+await sleep(2000); out.lateGone=!note();
 document.getElementById("videoClose").click(); await sleep(1200); out.closedNone=!note();
 """
 
@@ -3198,7 +3199,7 @@ def test_a_player_that_never_loads_says_so_and_gives_the_videos_own_page(site):
                           "https://www.youtube.com/watch?v=abcdefghijk", ""]
     assert r["watched"] == [True, True, False]
     assert not r["early"] and "הסרטון לא נטען?" in r["shown"] and "Wi-Fi" in r["shown"] and r["hidden"]
-    assert r["lateShown"] and r["lateGone"] and r["closedNone"]
+    assert (r["lateShown"], r["lateGone"], r["closedNone"]) == (True, True, True)
 
 
 # #102: back from a topic the path opens where it was, not at the topic to do now (or the first unfinished lesson)

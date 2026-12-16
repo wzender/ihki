@@ -5639,6 +5639,7 @@ $("videoFull").onclick=()=>{
   else videoWide(true);
 };
 $("videoDlg").addEventListener("close",()=>{   // without its frame the video stops playing
+  if($("videoDlg").open) return;   // opened again before this "close" came (it comes a moment later): the new video stays
   if(document.fullscreenElement===$("videoDlg")) document.exitFullscreen().catch(()=>{});
   videoWide(false); $("videoDlg").classList.remove("tall"); if(subsOff) subsOff();
   $("videoBox").replaceChildren(); if(home&&!document.body.classList.contains("manage")) drawPath(true);
