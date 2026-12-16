@@ -3220,3 +3220,32 @@ def test_back_from_a_topic_the_path_opens_at_that_topic(site):
     site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
     r = site("dana@x.com", BACK_TO_TOPIC)
     assert r["topic"] and r["away"] and r["there"] and r["notCurrent"] and r["toNow"]
+
+
+# the server gave no recording: asked once more, then the device's voice, and the server is told why (once a sentence)
+DEVICE_VOICE = """
+await sleep(1500);
+const real=api, asked=[], told=[];
+let answer=503;
+api=async(path,opts)=>{
+  if(path.startsWith("/api/tts/")){ asked.push(path); return new Response(JSON.stringify({detail:"sawtak down"}),{status:answer}); }
+  if(path==="/api/device-voice"){ told.push(JSON.parse(opts.body)); return new Response("{}"); }
+  return real(path,opts);
+};
+ttsOff=false; delete ttsUrls[901];
+out.first=await answerAudio(901); out.asked=asked.length; out.told=told.slice();
+await answerAudio(901); out.toldOnce=told.length;
+answer=404; asked.length=0; out.notFound=await answerAudio(902); out.askedNotFound=asked.length;
+api=async(path,opts)=>{ if(path.startsWith("/api/tts/")) throw new TypeError("Failed to fetch"); if(path==="/api/device-voice"){ told.push(JSON.parse(opts.body)); return new Response("{}"); } return real(path,opts); };
+await answerAudio(903); out.network=told[told.length-1];
+api=real;
+"""
+
+
+def test_without_the_servers_recording_it_asks_again_then_tells_the_server_it_used_the_devices_voice(site):
+    site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
+    r = site("dana@x.com", DEVICE_VOICE)
+    assert r["first"] is None and r["asked"] == 2 and r["told"] == [{"phrase": 901, "why": "server", "status": 503}]
+    assert r["toldOnce"] == 1   # the same sentence again: asked again, told once
+    assert r["notFound"] is None and r["askedNotFound"] == 1   # a 404 is not asked twice
+    assert r["network"] == {"phrase": 903, "why": "network", "status": 0}

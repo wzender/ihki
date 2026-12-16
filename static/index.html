@@ -7607,18 +7607,34 @@ async function playAnswer(recording,context){
   source.connect(context.destination); source.start();
 }
 let ttsOff=false;   // server has no TTS key: stop asking
-async function answerAudio(id){   // {url} of the Sawtak answer, or null when the server voice is unavailable
-  if(!ttsOff && !ttsUrls[id]){
+/* {url} of the answer in the server's voice (Sawtak, and ElevenLabs on the server when Sawtak fails), or null: the
+   caller then says it in the device's own voice, which reads Arabic as the literary language. A request that did not
+   reach the server, or that it failed, is asked once more first; a null is reported, so Monitoring shows who heard
+   the device's voice and why (once per sentence on this page). */
+const deviceVoiceTold=new Set();
+function tellDeviceVoice(id,why,status){
+  if(deviceVoiceTold.has(id)) return; deviceVoiceTold.add(id);
+  api("/api/device-voice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phrase:id,why,status:status||0})}).catch(()=>{});
+}
+async function answerAudio(id){
+  if(ttsUrls[id]) return ttsUrls[id];
+  if(ttsOff){ tellDeviceVoice(id,"off"); return null; }
+  let why="network", status=0;
+  for(let attempt=0;attempt<2&&!ttsUrls[id];attempt++){
+    if(attempt) await new Promise(r=>setTimeout(r,800));
     try{
       const res=await api("/api/tts/"+id+"?v=6");   // v6: with a moment of silence first
       if(res.ok){
         const blob=await res.blob(); ttsUrls[id]={blob,url:URL.createObjectURL(blob)};
       }else{
+        status=res.status; why="server";
         const detail=(await res.json().catch(()=>({}))).detail||res.status;
-        if(detail==="tts not configured") ttsOff=true;   // no key on the server: stop asking
+        if(detail==="tts not configured"){ ttsOff=true; why="off"; break; }   // no key on the server: stop asking
+        if(res.status<500) break;   // not allowed, or no such sentence: asking again changes nothing
       }
-    }catch{}
+    }catch{ why="network"; }
   }
+  if(!ttsUrls[id]) tellDeviceVoice(id,why,status);
   return ttsUrls[id]||null;
 }
 $("speakBtn").onclick=async()=>{
@@ -9125,6 +9141,7 @@ function drawFlags(){
   drawTutorUsage(box);
   drawSystemActivity(box);
   drawTtsCacheControls(box);
+  drawDeviceVoice(box);
   if(!flagsLoaded){ box.append(mark("card","טוען את הדיווחים…")); return; }
   drawScoringRules(box);
   if(flagsError){ const card=mark("card",""); card.append(mark("","לא ניתן לטעון את הדיווחים","h2"),mark("",flagsError,"p")); box.append(card); return; }
@@ -9945,6 +9962,28 @@ function drawSystemActivity(box){
     feed.append(section);
   }
   card.append(feed);
+}
+/* The sentences the page had to say in the device's own voice (GET /api/device-voice): how many, why, and the latest
+   ones with who heard them. Since the server last started. */
+function drawDeviceVoice(box){
+  const card=mark("card",""); card.id="deviceVoiceCard";
+  card.append(mark("","השמעה בקול המכשיר","h2"),mark("","משפטים שהשרת לא השמיע, ולכן נאמרו בקול של הטלפון (ערבית ספרותית). מאז ההפעלה האחרונה של השרת.","p"));
+  const body=mark("","טוען…","p"); card.append(body); box.append(card);
+  api("/api/device-voice").then(async res=>{
+    const d=await res.json().catch(()=>({})); if(!res.ok) throw new Error(d.detail||res.status);
+    body.replaceChildren();
+    if(!d.total){ body.textContent="לא היו מקרים כאלה. ✓"; return; }
+    const stats=mark("activity-stats","");
+    for(const [k,n] of Object.entries(d.by_why||{})) if(n){ const s=mark("",""); s.append(mark("",String(n),"b"),mark("",d.why_names[k]||k,"small")); stats.append(s); }
+    const list=document.createElement("ul"); list.className="device-voice-list";
+    for(const r of d.recent||[]){
+      const li=document.createElement("li"), when=new Date(r.at);
+      li.textContent=[when.toLocaleString("he-IL",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"}),r.email||"–",
+        r.ar?`„${r.ar}”`:`משפט ${r.phrase}`,(d.why_names[r.why]||r.why)+(r.status?` (${r.status})`:"")].join(" · ");
+      list.append(li);
+    }
+    body.append(stats,list);
+  }).catch(err=>{ body.textContent="לא ניתן לטעון: "+err.message; });
 }
 function drawTtsCacheControls(box){
   const card=mark("card",""), title=mark("","מטמון הקלטות Sawtak","h2"), text=mark("","אפשר להכין מראש את כל מאגר ההקלטות. התהליך מדלג על קבצים קיימים וממשיך מהם בהפעלה הבאה. מחיקה גורמת ליצירה מחדש.","p");

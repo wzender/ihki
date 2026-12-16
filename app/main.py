@@ -13,6 +13,7 @@ A local .env file is loaded if present; real environment variables win over it.
 """
 from __future__ import annotations
 
+import collections
 import hashlib
 import csv
 import io
@@ -4248,6 +4249,45 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             "Cache-Control": "private, no-store", "X-TTS-Provider": "elevenlabs.io" if eleven else "sawtakarabi.ai",
             "X-TTS-Voice-Id": urllib.parse.quote(used),
             "X-TTS-Voice-Name": urllib.parse.quote("ElevenLabs" if eleven else names.get(used) or getattr(tts, "voice_name", ""))})
+
+    # The page's answer when it had to speak in the device's own voice (the server gave no recording): who, which
+    # sentence, and why, for Monitoring. In memory, so a restart starts it again; a few per account an hour.
+    DEVICE_VOICE_WHY = {"server": "השרת לא החזיר הקלטה (Sawtak וגם ElevenLabs)", "network": "הבקשה לא הגיעה לשרת",
+                        "off": "אין בשרת קול מוגדר"}
+    device_voice_log: collections.deque = collections.deque(maxlen=300)
+    device_voice_limit = feedback_notes.RateLimit(20)
+
+    @app.post("/api/device-voice")
+    def device_voice(body: dict = Body(...), user: dict | None = Depends(signed_in)):
+        """{phrase, why: server|network|off, status?}: a sentence the page said in the device's voice."""
+        why = str((body or {}).get("why") or "")
+        if why not in DEVICE_VOICE_WHY:
+            raise HTTPException(400, "why must be one of: " + ", ".join(DEVICE_VOICE_WHY))
+        try:
+            phrase = int(body.get("phrase") or 0)
+            status = int(body.get("status") or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "phrase and status are numbers")
+        who = str((user or {}).get("email") or "").lower()
+        if not device_voice_limit.allow(who or "anonymous"):
+            return {"ok": True}
+        try:
+            found = phrase_of(phrase, user) if phrase else None
+        except HTTPException:
+            found = None
+        device_voice_log.append({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "email": who,
+                                 "phrase": phrase, "ar": found["variants"][0][0] if found else "",
+                                 "why": why, "status": status if 0 < status < 1000 else 0})
+        log.warning("device voice used: phrase %s, %s (%s)", phrase, why, status or "-")
+        return {"ok": True}
+
+    @app.get("/api/device-voice")
+    def device_voice_list(_a: SupabaseAuth = Depends(teacher_only)):
+        """For Monitoring: the sentences said in the device's voice since the server started, newest first."""
+        rows = list(device_voice_log)[::-1]
+        counts = collections.Counter(r["why"] for r in rows)
+        return {"total": len(rows), "by_why": {k: counts.get(k, 0) for k in DEVICE_VOICE_WHY}, "why_names": DEVICE_VOICE_WHY,
+                "recent": rows[:50]}
 
     @app.get("/api/tts-cache")
     def tts_cache_usage(_a: SupabaseAuth = Depends(teacher_only)):
