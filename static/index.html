@@ -5967,7 +5967,7 @@ function openStation(s){
 $("stationClose").onclick=()=>$("stationDlg").close();
 $("stationDlg").addEventListener("close",()=>{ stopStationRec(); if(home&&!document.body.classList.contains("manage")) drawPath(true); });
 const openCat=c=>c.write?writeTopic(c):c.learn?learnTopic(c):c.match?matchTopic(c):pickCat(c.id);
-function drawPath(stay){
+function drawPath(stay,near){   // near: the topic just left, which the page opens on (its lesson's banner when folded)
   const box=$("path"), listed=PHRASES.filter(p=>p.listed!==false), NS="http://www.w3.org/2000/svg";
   drawToday();
   const hws=homeworks();   // each one's topic gets a bubble too; the one to do now stays the next in the course's order
@@ -5976,7 +5976,7 @@ function drawPath(stay){
   road.setAttribute("class","road"); road.setAttribute("aria-hidden","true"); box.innerHTML=""; box.append(road);
   let next=true, y=0;   // next: the first lesson that is not finished is the one to do now
   const pin=focusOn()?currentLesson():null;   // with a focused home, the class's current lesson is, even after unfinished ones
-  let level=null;
+  let level=null, nearAt=null;
   for(let k=0;k<LESSONS.length;k++){
     const l=LESSONS[k];
     if(l.level!==level){   // a level opens with its name and how many of its lessons are ready
@@ -6004,6 +6004,7 @@ function drawPath(stay){
       head.onclick=()=>{ if(unfolded.has(l.id)) unfolded.delete(l.id); else unfolded.add(l.id); drawPath(true); };
     }else if(go) head.onclick=()=>openCat(go);
     box.append(head);
+    if(near&&cats.some(c=>c.id===near)) nearAt=head;
     if(folded){ y+=64+20; continue; }
     y+=64+86;   // the banner, room for the bubble, half a button
     const seat=(b,i)=>{   // a button's place on the road, and its label
@@ -6045,7 +6046,7 @@ function drawPath(stay){
       const did=c.write?"נכתבו":c.learn?"נלמדו":c.match?"הותאמו":"תורגלו";
       label.append(mine&&t.over?mark("","✓ שיעורי הבית הושלמו 🎉","small"):count(t,did)); b.append(label);
       b.title=(mine&&!t.over?`שיעורי בית, ${hw.msg}. `:"")+`${c.name}: ${did} ${t.done} מתוך ${t.n}`; b.setAttribute("aria-label",b.title);
-      b.onclick=()=>openCat(c); box.append(b);
+      b.onclick=()=>openCat(c); b.dataset.cat=c.id; if(c.id===near) nearAt=b; box.append(b);
       stops.push({x,y,went:t.over,cur,breakBefore:at===0}); y+=STEP;
     });
     const cup=document.createElement("div"), x=-SWAY[items.length%8]*amp;   // the lesson ends with the masbaha's ornamental finial
@@ -6064,7 +6065,7 @@ function drawPath(stay){
     for(const cls of layers){ const p=document.createElementNS(NS,"path"); p.setAttribute("d",d); p.setAttribute("class",cls); road.append(p); }
   });
   const at=box.querySelector("[aria-current]")||(pin?[...box.querySelectorAll(".chapter")].find(h=>h.dataset.lesson===pin):null), back=$("toNow");
-  if(home&&at&&!stay) at.scrollIntoView({block:"center"});
+  if(home&&!stay&&(nearAt||at)) (nearAt||at).scrollIntoView({block:"center"});   // back from a topic: where it was, not the first unfinished one
   if(nowWatch) nowWatch.disconnect();
   back.hidden=true; if(!at) return;
   back.onclick=()=>at.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
@@ -6091,7 +6092,7 @@ function showPath(){   // back to the path: whatever the card was reading, playi
   if(rec&&rec.state==="recording"){ recCancel=true; recRestart=false; rec.stop(); }
   home=true; document.body.classList.add("home"); document.body.classList.remove("bubble-game"); if(backToGames) document.body.dataset.view="games"; else if(document.body.dataset.view==="home"&&focusOn()){} else delete document.body.dataset.view; quizOff();   // back to the home it was opened from
   if(daily){ daily=null; shortRun=false; startCat(); }   // a daily session that was left: the card is the last topic's again
-  else drawPath();
+  else drawPath(false,cat);
   if(pushMoment){ pushMoment=false; askPushSoon(); }   // back home after a win: the moment to offer the morning reminder
   if(labStoryBack){   // a Minerva story was opened from the lab: back there, and nothing of it stays in the lists
     labStoryBack=false; LAB_CATS=[]; PHRASES=PHRASES.filter(p=>!String(p.cat).startsWith("minerva-")); useLessons(MY_LESSONS);

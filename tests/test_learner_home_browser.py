@@ -3199,3 +3199,23 @@ def test_a_player_that_never_loads_says_so_and_gives_the_videos_own_page(site):
     assert r["watched"] == [True, True, False]
     assert not r["early"] and "הסרטון לא נטען?" in r["shown"] and "Wi-Fi" in r["shown"] and r["hidden"]
     assert r["lateShown"] and r["lateGone"] and r["closedNone"]
+
+
+# #102: back from a topic the path opens where it was, not at the topic to do now (or the first unfinished lesson)
+BACK_TO_TOPIC = """
+await sleep(1500); showView(""); drawPath();
+const mid=el=>{ const r=el.getBoundingClientRect(); return Math.abs((r.top+r.bottom)/2-innerHeight/2)<60; };
+const topic=CATS.find(c=>c.lesson==="3"&&!c.story&&!c.write&&!c.learn&&!c.match);
+out.topic=!!topic;
+openCat(topic); await sleep(400); out.away=!home;
+showPath(); await sleep(400);
+const b=document.querySelector(`#path [data-cat="${CSS.escape(topic.id)}"]`), cur=document.querySelector("#path [aria-current]");
+out.there=!!b&&mid(b); out.notCurrent=!cur||!mid(cur);
+out.toNow=!document.getElementById("toNow").hidden||!cur;
+"""
+
+
+def test_back_from_a_topic_the_path_opens_at_that_topic(site):
+    site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
+    r = site("dana@x.com", BACK_TO_TOPIC)
+    assert r["topic"] and r["away"] and r["there"] and r["notCurrent"] and r["toNow"]
