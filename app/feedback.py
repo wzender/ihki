@@ -199,6 +199,16 @@ def join_note(body: object) -> dict:
             "details": {"name": name, "phone": phone, "class_name": class_name}}
 
 
+def office_event(source: str, email: str, name: str = "", phone: str = "", class_name: str = "", message: str = "",
+                 at: datetime | None = None) -> dict:
+    """What the office's webhook (Make, STATIONS_WEBHOOK_URL) gets for someone who is in no class yet: event
+    "join_request"; `source` "join_form" (the request form, its address checked by the sign-in) or "login" (a sign-in
+    note "the address is in no class", the address as they typed it)."""
+    return {"event": "join_request", "source": source, "email": email, "email_verified": source == "join_form",
+            "name": name, "phone": phone, "class_name": class_name, "message": message,
+            "time": (at or datetime.now(timezone.utc)).isoformat(timespec="seconds")}
+
+
 class RateLimit:
     """At most PER_HOUR notes per user per hour, kept in memory (a restart forgets it, which is fine for a courtesy limit)."""
 

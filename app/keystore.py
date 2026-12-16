@@ -36,7 +36,7 @@ NAMES = {"SAWTAK_API_KEY": "Sawtak Arabi · השמעת התשובה", "ANTHROPIC
          "ELEVEN_LABS_VOICE_ID": "ElevenLabs · הקול (ELEVEN_LABS_VOICE_ID)",
          "ELEVEN_LABS_TUTOR_VOICE_ID": "יאללה נדבר · קול פלסטיני לדמות גבר (ElevenLabs)",
          "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": "יאללה נדבר · קול פלסטיני לדמות אישה (ElevenLabs)",
-         "STATIONS_WEBHOOK_URL": "Webhook לתחנות המסלול (Make): כפתור אישור והקלטות"}
+         "STATIONS_WEBHOOK_URL": "Webhook למשרד (Make): תחנות המסלול (כפתור אישור והקלטות) ובקשות הצטרפות"}
 # the ElevenLabs voices the panel's picker sets: what each is for (the page filters the list by it)
 VOICE_SETTINGS = {"ELEVEN_LABS_VOICE_ID": "playback", "ELEVEN_LABS_TUTOR_VOICE_ID": "tutor-male",
                   "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": "tutor-female"}

@@ -1929,6 +1929,19 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         except Exception as e:
             log.warning("feedback push failed: %s", type(e).__name__)
 
+    def to_office(event: dict, row: dict) -> None:
+        """Someone in no class yet goes to the office by itself: to the Make webhook (STATIONS_WEBHOOK_URL), which
+        routes it on. Only when there is no webhook, or it did not take it, do the developers get the push instead.
+        Kept on the משוב board either way."""
+        url = (app.state.keys.get("STATIONS_WEBHOOK_URL") or "").strip()
+        if not url:
+            log.warning("join request: STATIONS_WEBHOOK_URL is not set, the developers are told instead")
+            return notify_developers(row)
+        if stations.post(url, event):
+            log.info("join request sent to the office (%s)", event["source"])
+        else:
+            notify_developers(row)
+
     @app.post("/api/feedback")
     def send_feedback(background: BackgroundTasks, body: dict = Body(...), user: dict | None = Depends(signed_in)):
         """Keeps a note from any signed-in user: {kind, rating?, message?, screen?, item?, version?, image?}; image is
@@ -1993,7 +2006,12 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             log.warning("login problem not kept: %s", e)
             raise feedback_error(e)
         log.info("login problem kept: reason=%s state=%s", body.get("reason"), row["item"])
-        background.add_task(notify_developers, {**row, "kind": "login", "message": row["message"] or row["item"]})
+        push_row = {**row, "kind": "login", "message": row["message"] or row["item"]}
+        if body.get("reason") == "denied":   # in no class: the office's, as a request to join
+            background.add_task(to_office, feedback_notes.office_event("login", row["email"], message=row["message"]),
+                                push_row)
+        else:
+            background.add_task(notify_developers, push_row)
         return {"ok": True}
 
     join_limit = feedback_notes.RateLimit(feedback_notes.JOIN_PER_HOUR)
@@ -2022,15 +2040,15 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         if not join_limit.allow(str(user["id"])):
             raise HTTPException(429, "הבקשה כבר נשלחה. המשרד יחזור אליכם.")
         email = str(user.get("email") or "").lower()
-        row.pop("details")
+        details = row.pop("details")
         try:
             a.add_feedback({**row, "user_id": user["id"], "email": email})
         except AuthUnavailable as e:
             log.warning("join request not kept: %s", e)
             raise feedback_error(e)
         log.info("join request kept")
-        background.add_task(notify_developers, {**row, "email": email, "kind": "join",
-                                                "message": row["message"] or row["item"]})
+        background.add_task(to_office, feedback_notes.office_event("join_form", email, message=row["message"], **details),
+                            {**row, "email": email, "kind": "join", "message": row["message"] or row["item"]})
         return {"ok": True, "email": email}
 
     @app.get("/api/feedback/{feedback_id}/image")

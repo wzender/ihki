@@ -403,3 +403,48 @@ def test_tutor_notes_kept_as_ideas_get_their_kind_once_the_sql_ran(migrated):
         assert len(tried) == 1   # nothing left to retag on the next visit
     else:   # not yet: the table refuses, and the panel still shows the SQL
         assert kinds == ["idea", "idea"] and "alter table public.feedback" in d["tutor_setup"]
+
+
+# ---- in no class: to the office by itself ------------------------------------------------------
+
+def to_office(client, monkeypatch, takes=True, url="https://hook.eu2.make.com/abc"):
+    """The webhook as the stations' tests give it; what it was sent, and the developers' pushes."""
+    sent = []
+    client.app.state.keys.get = lambda name: url if name == "STATIONS_WEBHOOK_URL" else ""
+    monkeypatch.setattr("app.stations.post", lambda u, body: sent.append((u, body)) or takes)
+    client.app.state.auth.developers = frozenset({"dev@b.c"})
+    client.app.state.push = FakePush()
+    return sent
+
+
+def test_a_join_request_goes_to_the_office_and_not_to_the_developers(joining, monkeypatch):
+    sent = to_office(joining, monkeypatch)
+    r = joining.post("/api/join-request", json={"name": "דנה כהן", "phone": "050-1234567", "class_name": "שלב א",
+                                                "message": "המורה רינה"}, headers=H("s"))
+    assert r.status_code == 200
+    (url, body), = sent
+    assert url == "https://hook.eu2.make.com/abc" and body["event"] == "join_request" and body["source"] == "join_form"
+    assert (body["email"], body["email_verified"], body["name"], body["phone"], body["class_name"], body["message"]) == \
+        ("s@b.c", True, "דנה כהן", "050-1234567", "שלב א", "המורה רינה") and body["time"]
+    assert joining.app.state.push.sent == [] and joining.app.state.auth.rows[-1]["screen"] == "join"   # kept on the board
+
+
+@pytest.mark.parametrize("url,takes", [("", True), ("https://hook.eu2.make.com/abc", False)])
+def test_without_the_webhook_or_when_it_fails_the_developers_are_told_as_before(joining, monkeypatch, url, takes):
+    sent = to_office(joining, monkeypatch, takes=takes, url=url)
+    assert joining.post("/api/join-request", json={"name": "דנה כהן"}, headers=H("s")).status_code == 200
+    assert len(sent) == (1 if url else 0)
+    (emails, message), = joining.app.state.push.sent
+    assert emails == {"dev@b.c"} and "בקשת הצטרפות" in message["title"]
+
+
+def test_a_login_note_that_the_address_is_in_no_class_goes_to_the_office_too(client, monkeypatch):
+    sent = to_office(client, monkeypatch)
+    assert client.post("/api/feedback/login", json={**LOGIN, "reason": "denied"}).status_code == 200
+    (_, body), = sent
+    assert (body["event"], body["source"], body["email"], body["email_verified"], body["message"]) == \
+        ("join_request", "login", "dana@example.com", False, "כתוב שאני לא בכיתה")
+    assert client.app.state.push.sent == []
+    assert client.post("/api/feedback/login", json={**LOGIN, "reason": "no_link"},
+                       headers={"X-Forwarded-For": "5.6.7.8"}).status_code == 200
+    assert len(sent) == 1 and len(client.app.state.push.sent) == 1   # another sign-in problem is still the developers'
