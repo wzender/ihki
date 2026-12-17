@@ -52,7 +52,7 @@ def test_a_first_morning_gets_to_know_the_student():
     p = morning.plan([], [])
     assert not p["knows"] and p["weak"] == [] and p["fixes"] == []
     prompt = system_prompt(morning.scenario(p), "f")
-    assert "MORNING LESSON" in prompt and "first talk" in prompt
+    assert "DAILY TALK" in prompt and "first talk" in prompt
 
 
 def test_the_tutor_is_told_the_plan():
@@ -106,7 +106,7 @@ def test_the_words_are_of_the_last_lesson_only():
     p = morning.plan([said(L2[1], 40), said(lesson_phrases("1")[0], 20)], [], "2")
     assert [w["tr"] for w in p["weak"]] == [L2[1]["tr"]]   # the last lesson's hard sentences, not an earlier one's
     prompt = system_prompt(morning.scenario(p), "m")
-    assert "CORRECT EVERY MISTAKE" in prompt and "never use a word of a later lesson" in prompt
+    assert "A REAL MISTAKE IS CORRECTED" in prompt and "Never use a word of a later lesson" in prompt
 
 
 def test_the_morning_teacher_says_the_mistake_and_asks_for_it_again(monkeypatch):
@@ -125,7 +125,7 @@ def test_the_morning_teacher_says_the_mistake_and_asks_for_it_again(monkeypatch)
     role_play = SimpleNamespace(log=log, sc=None, gender="m")
     assert spoken(role_play, 1) == "احنا اكلنا شاورما. شو اكلتو؟"   # a scenario's character: the right sentence alone
     prompt = system_prompt(morning.scenario(morning.plan([], [])), "m")
-    assert "TEACHER, not their friend" in prompt and "IN ARABIC" in prompt and "never Hebrew" in prompt
+    assert "friendly, patient partner" in prompt and "IN ARABIC" in prompt and "never Hebrew" in prompt
 
 
 def test_a_lesson_without_its_own_scenario_gets_one_made_from_it_not_another_lessons(monkeypatch):
@@ -159,35 +159,27 @@ def test_the_morning_teacher_takes_any_correct_answer_and_does_not_ask_for_more(
     """Feedback: a correct answer that is not the expected one (falafel for shawarma) or is short is not corrected."""
     sc = morning.scenario(morning.plan([said(L2[1], 40)], EARLIER))
     prompt = system_prompt(sc, "f")
-    assert "SPECIFIC QUESTIONS" in prompt and "ANY CORRECT ANSWER IS RIGHT" in prompt
+    assert "ANY CORRECT ANSWER IS RIGHT" in prompt
     assert "Never ask them to add to a correct answer" in prompt
     assert "never the student's sentence with words added" in prompt
     assert "never a correct answer" in sc["goal"]
 
 
-def test_the_morning_teacher_moves_through_the_plan_and_mends_the_students_own_sentence():
-    """Feedback: the talk stayed on the student's work and never got to the plan, and an "I" sentence was "corrected"
-    into "you"."""
+def test_the_daily_talk_is_a_short_threaded_conversation_in_a_closed_language():
+    """The teachers' example (Rami, lesson 1): one small situation, followed up turn by turn, one short sentence each,
+    only the words and forms learnt, two choices when stuck, a warm close after six sentences; the plan woven in."""
+    from app.tutor import Chat, turns_of, MAX_TURNS
     sc = morning.scenario(morning.plan([said(L2[1], 40)], EARLIER))
     prompt = system_prompt(sc, "f")
-    assert "The greeting is one exchange only" in prompt and "at most two exchanges on an item" in prompt
-    assert "never ask again a question you already asked" in prompt
+    assert "NOT a quiz" in prompt and "IRON RULE, A CLOSED LANGUAGE" in prompt and "never ask \"what\"" in prompt
+    assert "Threading, the most important" in prompt and "THE SAME situation" in prompt and "ONE short sentence" in prompt
+    assert "offer two short choices" in prompt and "close with a smile" in prompt and "رامي: مرحبا! وين الأكل اليوم؟" in prompt
+    assert L2[1]["tr"] in prompt and "never as a list, never as a quiz" in prompt   # today's practice, woven in
+    assert "Never ask again a" in prompt
     assert "THE RIGHT SENTENCE IS THE STUDENT'S OWN, MENDED" in prompt and 'stays "I"' in prompt
-
-
-def test_a_lesson_with_its_teachers_guide_talks_by_it_and_ends_after_six_sentences(monkeypatch):
-    """The course's teachers' guide for a lesson (lesson 11.1 of ינואר 2027) takes the place of the general plan."""
-    from app.tutor import Chat, turns_of, MAX_TURNS
-    assert "11.1" in morning.LESSON_GUIDES and "אסור לשאול \"שוּ\"" in morning.LESSON_GUIDES["11.1"]
-    monkeypatch.setitem(morning.LESSON_GUIDES, "1", "אתה רמי. GUIDE-FOR-LESSON-1")
-    sc = morning.scenario(morning.plan([said(L2[1], 40)], EARLIER, "1"))
-    prompt = system_prompt(sc, "m")
-    assert "GUIDE-FOR-LESSON-1" in prompt and "Follow it exactly" in prompt
-    assert "Today's plan" not in prompt and L2[1]["tr"] not in prompt   # not the general plan
-    assert "اسمي دانة" in prompt   # what they told before is still known
-    assert sc["turns"] == morning.GUIDED_TURNS == 6
+    assert sc["turns"] == morning.TURNS == 6
     chat = Chat("c", "morning", "m", None, "", "")
     chat.sc = sc
     assert turns_of(chat) == 6
-    chat.sc = morning.scenario(morning.plan([], [], "2"))   # a lesson without a guide: as before
-    assert turns_of(chat) == MAX_TURNS and "Today's plan" in system_prompt(chat.sc, "m")
+    chat.sc = None   # a scenario card's talk: as long as before
+    assert turns_of(chat) == MAX_TURNS
