@@ -173,3 +173,21 @@ def test_the_morning_teacher_moves_through_the_plan_and_mends_the_students_own_s
     assert "The greeting is one exchange only" in prompt and "at most two exchanges on an item" in prompt
     assert "never ask again a question you already asked" in prompt
     assert "THE RIGHT SENTENCE IS THE STUDENT'S OWN, MENDED" in prompt and 'stays "I"' in prompt
+
+
+def test_a_lesson_with_its_teachers_guide_talks_by_it_and_ends_after_six_sentences(monkeypatch):
+    """The course's teachers' guide for a lesson (lesson 11.1 of ינואר 2027) takes the place of the general plan."""
+    from app.tutor import Chat, turns_of, MAX_TURNS
+    assert "11.1" in morning.LESSON_GUIDES and "אסור לשאול \"שוּ\"" in morning.LESSON_GUIDES["11.1"]
+    monkeypatch.setitem(morning.LESSON_GUIDES, "1", "אתה רמי. GUIDE-FOR-LESSON-1")
+    sc = morning.scenario(morning.plan([said(L2[1], 40)], EARLIER, "1"))
+    prompt = system_prompt(sc, "m")
+    assert "GUIDE-FOR-LESSON-1" in prompt and "Follow it exactly" in prompt
+    assert "Today's plan" not in prompt and L2[1]["tr"] not in prompt   # not the general plan
+    assert "اسمي دانة" in prompt   # what they told before is still known
+    assert sc["turns"] == morning.GUIDED_TURNS == 6
+    chat = Chat("c", "morning", "m", None, "", "")
+    chat.sc = sc
+    assert turns_of(chat) == 6
+    chat.sc = morning.scenario(morning.plan([], [], "2"))   # a lesson without a guide: as before
+    assert turns_of(chat) == MAX_TURNS and "Today's plan" in system_prompt(chat.sc, "m")

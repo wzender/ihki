@@ -81,7 +81,8 @@ from .tutor import for_viewer as tutor_for_viewer
 from .tutor import heard_for as tutor_heard_for, said_for as tutor_said_for, usage_of as tutor_usage_of
 from .tutor import (BY_ID, DAILY_LIMIT, MAX_TEXT, MAX_TURNS, SCENARIOS, Tutor, TutorLimit,
                     TutorUnavailable, CREATE_TUTOR_CHATS, default_model as default_tutor_model, load_tutor,
-                    vocabulary as tutor_vocabulary, scenario_of, spoken as tutor_spoken)
+                    vocabulary as tutor_vocabulary, scenario_of, spoken as tutor_spoken,
+                    turns_of as tutor_turns_of)
 from . import morning
 from . import letters as letters_game
 from .verb_game import VerbExerciseGenerator
@@ -4160,7 +4161,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(502, str(e))
         if user and app.state.auth:
             tasks.add_task(app.state.auth.save_tutor_chat, chat.row())
-        return {"id": chat.id, "message": opening, "turns": MAX_TURNS,
+        return {"id": chat.id, "message": opening, "turns": tutor_turns_of(chat),
                 "left": None if limit is None else max(0, limit - t.started(student, day))}
 
     @app.post("/api/tutor/turn", dependencies=[Depends(talks)])

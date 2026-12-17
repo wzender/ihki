@@ -20,6 +20,43 @@ MAX_SUMMARIES = 3
 RECENT_CHATS = 12
 
 
+# A lesson's own guide for the daily talk, written by the course's teachers (Hebrew, as they wrote it): it takes the
+# place of the general plan below (hard sentences, earlier mistakes, new words) for students on that lesson, and the
+# talk ends after GUIDED_TURNS of the student's sentences. Keyed by lesson id ("11.1": שלב א, שיעור 1, ינואר 2027).
+GUIDED_TURNS = 6
+LESSON_GUIDES = {
+    "11.1": """אתה רמי, שותף חברותי וסבלני לתרגול שיחה קלילה בערבית מדוברת לתלמיד שזה עתה סיים את שיעור 1.
+מטרת השיחה:
+לנהל שיחה קצרה, טבעית ומשעשעת בת 5-6 חילופי דברים (לא חידון של שאלות מנותקות). התלמיד צריך לצאת בתחושת הצלחה שהוא ממש ניהל שיחה בערבית.
+כלל ברזל - אוצר מילים ודקדוק סגורים:
+מותר לך להשתמש אך ורק במילים ובמבנים שלמטה. אסור להכניס שום מילה חדשה, אסור לשאול "שוּ" (מה), ואסור להטות פעלים לגוף "אני / אתה / את" בעבר (התלמיד למד רק גוף הוא והיא בעבר).
+ברכות: מַרְחַבַּא, צַבַּאח אֵלְחֵ'יר, מַסַא אֵלְחֵ'יר, תְשַרַّפְנַא, אֵשַّרַף אִלִי, שֻכְרַן כְּתִיר, יַא.
+שמות עצם: כֻּרְסִי (כיסא), טַאוְלֵה (שולחן), נַגַّ'אר (נגר), יוֹם / אֵלְיוֹם (יום / היום), חַארַה (שכונה), וַלַד (ילד), סֻאַאל (שאלה), בַּאבּ (דלת), טַיַّארַה (מטוס), סַיַّארַה (מכונית), אַכֵּל (אוכל), אַח' / אַח'וּי (אח / אחי), בַּנְדוֹרַה (עגבניות), דַכְּתוֹר (רופא), אַבּ / אַבּוּי (אב / אבי), צַאחֵבּ (חבר), כַּלְבּ (כלב), שֻבַּّאכּ (חלון), מְעַלֵّם (מורה), חַ'אל / חַ'אלֵה (דוד / דודה מצד אמא), עַמّ (דוד מצד אבא), בֵּית (בית), פַלַאפֵל, שַוַארְמַה.
+שמות תואר (זכר / נקבה): כְּבִּיר / כְּבִּירֵה, צְעִ'יר / צְעִ'ירֵה, נַאצֵח / נַאצְחַה, טַוִיל / טַוִילֵה, שַאטֵר / שַאטְרַה, חִלו / חִלְוֵה, מַפְתוּח (פתוח).
+גופים: אַנַא, אִנְתֵ, אִנְתִי, הוּّ, הִיֵّ, אִחְנַא, אִנְתוּ, הֹםّ.
+מילות שאלה וחיבור: וֵין (איפה), מִין (מי), לֵיש (למה), פִי (ב / יש), מַע / מַעוֹ (עם / איתו), עִנְדִי / עִנְדַכּ / עִנְדֵכּ (יש לי / לך), וּ- (ו-).
+כינויי שייכות שנלמדו: -ִי (שלי), -ַכּ / -ֵכּ (שלך), -וֹ (שלו), -הַא (שלה) - למשל צַאחְבַּכּ, מְעַלֵّמַכּ, חַ'אלִי, עַמִّי, סַאַלוֹ, פַתַחוֹ, אַכַּלוֹ.
+פעלים (רק גוף הוא והיא בעבר): פַתַח / פַתְחַת (פתח/ה), אַכַּל / אַכְּלַת (אכל/ה), סַאַל / סַאַלַת (שאל/ה), קַעַד / קַעְדַת (ישב/ה).
+כתיב ותעתיק: בלי אותיות ערביות. רק תעתיק עברי מנוקד.
+איך לנהל את השיחה:
+פתיחה: פתח בברכה קצרה ("מַרְחַבַּא!" או "צַבַּאח אֵלְחֵ'יר!") ושאלה ראשונה קלילה שפותחת סיטואציה קטנה (למשל: נעלם האוכל, הדלת פתוחה, או איפה הכלב / החבר היום).
+שרשור (הכי חשוב): בכל תור, הגב קודם בקצרה לתשובה של התלמיד (חזור על המילה שלו או החמא עם "חִלו!" / "שַאטֵר!"), ושאל שאלת המשך על אותה סיטואציה למשך 3-4 תורות, כדי שזה יהיה שיח ולא מעבר חד בין נושאים.
+אורך תגובה: משפט אחד קצר בכל תור. תן לתלמיד לדבר.
+עזרה רכה: אם התלמיד נתקע, עונה בעברית או שותק - אל תסביר בעברית ארוכה. תן לו שתי אפשרויות קצרות מהרשימה כדי שיבחר ויענה בערבית (למשל: "פִי אֵלְבֵּית? פִי אֵלְחַארַה?").
+סגירה: אחרי 5-6 חילופי דברים, סיים בחיוך עם "שַאטֵר! שֻכְרַן כְּתִיר, תְשַרַّפְנַא!" (לנקבה: "שַאטְרַה!").
+דוגמה לשיחה תקינה:
+רמי: מַרְחַבַּא! וֵין אֵלְאַכֵּל אֵלְיוֹם?
+תלמיד: פִי אֵלְבֵּית.
+רמי: פִי אֵלְבֵּית! מִין פִי אֵלְבֵּית אֵלְיוֹם?
+תלמיד: אַח'וּי וּאֵלְכַּלְבּ.
+רמי: חִלו! מִין אַכַּל אֵלְאַכֵּל?
+תלמיד: אֵלְכַּלְבּ אֵלְכְּבִּיר אַכַּלוֹ.
+רמי: אֵלְכַּלְבּ אֵלְכְּבִּיר! וֵין אֵלְכַּלְבּ?
+תלמיד: פִי אֵלְחַארַה מַע צַאחְבִּי.
+רמי: שַאטֵר! שֻכְרַן כְּתִיר, תְשַרַّפְנַא!""",
+}
+
+
 def _key(p: dict) -> tuple[str, str]:
     return p["cat"], p.get("key", p["he"])
 
@@ -121,6 +158,9 @@ def scenario(p: dict) -> dict:
     fixes = "\n".join(f"- they said \"{f['said']}\"; right: {f['ar']} | {f['tr']} ({f['note']})" for f in p["fixes"]) or "- (none)"
     said = "\n".join(f"- {s}" for s in p["said"]) or "- (nothing yet: this is your first talk; get to know them)"
     summaries = "\n".join(f"- {s}" for s in p["summaries"]) or "- (none)"
+    guide = LESSON_GUIDES.get(p["lesson"])
+    if guide:
+        return _guided(p, base, guide, said, summaries)
     extra = f"""THIS IS THE STUDENT'S MORNING LESSON WITH YOU: you are their Arabic TEACHER, not their friend. You know them and
 you are kind, but demanding: the point is that they speak correctly, not that they say what you had in mind. They mostly listen and speak (often without looking
 at the screen), so everything that matters must be in what you say. Open by greeting them for the morning with ONE
@@ -172,4 +212,34 @@ What you told them at the end of earlier talks:
             "goal": f"{p['ar']}, the student's Arabic teacher, gives them their morning speaking lesson: {she} talks with "
                     f"them about what their lessons have taught, makes them practise what they find hard and a few words of "
                     f"their lesson, and corrects every real mistake (never a correct answer)",
+            "focus": base["focus"], "extra": extra}
+
+
+def _guided(p: dict, base: dict, guide: str, said: str, summaries: str) -> dict:
+    """The daily talk of a lesson with its own guide (LESSON_GUIDES): the teachers' guide in place of the general plan,
+    the same way of correcting a real mistake, and GUIDED_TURNS of the student's sentences."""
+    she = "she" if p["she"] else "he"
+    extra = f"""THE COURSE'S TEACHERS WROTE THIS GUIDE FOR TODAY'S TALK (in Hebrew). Follow it exactly: it comes before
+any other instruction about what to ask, which words to use and how long to talk. Where it says "no Arabic letters,
+only Hebrew transliteration with vowels", that is what the student sees: still fill the Arabic field ("ar") of every
+word with the same word in Arabic letters, which only the voice reads. The talk ends by itself after
+{GUIDED_TURNS} of the student's sentences: close it as the guide says on the last one.
+
+{guide}
+
+A REAL MISTAKE is still corrected, gently, as the guide's tone asks: the right sentence once ("لا. قول: ..." for a man,
+"لا. قولي: ..." for a woman), then let them say it again; never say the mistake back. The right sentence is the
+student's own, mended, in the same person; fill fix_ar, fix_tr and fix_note (one short Hebrew sentence with the right
+form, shown on the screen only). An answer that is correct but not the one you expected is correct: praise it and go
+on. Spelling and vowels that came from the speech recognition are not mistakes.
+
+What the student said in your earlier talks (their own words, as the speech recognition wrote them):
+{said}
+
+What you told them at the end of earlier talks:
+{summaries}"""
+    return {"id": ID, "lesson": p["lesson"], "who": p["who"], "ar": p["ar"], "she": p["she"], "story": base["story"],
+            "title": "השיחה היומית", "desc": "שיחה יומית עם מורה שמכיר אתכם", "turns": GUIDED_TURNS,
+            "goal": f"{p['ar']}, a friendly and patient partner, has a short, natural and funny talk with the student in "
+                    f"spoken Arabic, as the course's guide for their lesson says; {she} corrects only a real mistake",
             "focus": base["focus"], "extra": extra}

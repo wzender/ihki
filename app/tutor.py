@@ -600,6 +600,13 @@ def spoken(chat, n: int, part: str = "") -> str:
     return f"{right}. {text}"
 
 
+def turns_of(chat) -> int:
+    """How many of the student's sentences the conversation lasts: its scenario's own count (a lesson's guided daily
+    talk), else MAX_TURNS."""
+    n = (chat.sc or {}).get("turns")
+    return n if isinstance(n, int) and 0 < n <= MAX_TURNS else MAX_TURNS
+
+
 def scenario_of(chat) -> dict:
     """A conversation's scenario: its own (the morning talk's), else the card's."""
     return chat.sc or BY_ID[chat.scenario]
@@ -786,7 +793,8 @@ class Tutor:
         counted, and can be said again."""
         if chat.done:
             raise ValueError("the conversation has ended")
-        last = chat.turns + 1 >= MAX_TURNS
+        turns = turns_of(chat)
+        last = chat.turns + 1 >= turns
         messages = chat.messages + [{"role": "user", "content": text}]
         if last:
             messages = last_turn(self.model, messages, "This is the student's last sentence. Answer it and say "
@@ -805,7 +813,7 @@ class Tutor:
         chat.log.append({"from": "student", "text": text, "tr": heard, **({"fix": fix} if fix else {})})
         chat.log.append({"from": "tutor", **reply, **({"summary": summary} if summary else {})})
         out = {"heard": heard, "reply": reply, "fix": fix, "summary": summary or None, "turn": chat.turns,
-               "turns": MAX_TURNS, "done": chat.done}
+               "turns": turns, "done": chat.done}
         if chat.done:
             out["usage"] = usage_of(chat)
         return out
