@@ -1927,6 +1927,29 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @media (hover:none),(max-width:520px){
   #whyTip{inset:auto 8px calc(10px + env(safe-area-inset-bottom));max-width:none;text-align:center}
 }
+/* A story on a computer's wide screen: a page of the book. The card takes the screen's width, each line is one row of
+   the speaker, the Hebrew and (once said or heard) its transliteration side by side, in large type, and the box is as
+   tall as the screen allows. A line not said yet keeps the place of its transliteration. Phones (and a narrow window) keep the list above. */
+@media (min-width:1000px){
+  body:has(#card.storymode:not([hidden])) .wrap{max-width:min(1320px,96vw)}
+  #card.storymode{padding:22px 28px}
+  #card.storymode .story{max-height:calc(100vh - 300px);min-height:360px;border:0;border-radius:14px;padding:10px 6px;background:linear-gradient(var(--surface),var(--surface)) padding-box,color-mix(in srgb,var(--olive-soft) 40%,var(--surface));box-shadow:inset 0 0 0 1px var(--line)}
+  #card.storymode .sline{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) auto;gap:0 32px;align-items:baseline;padding:14px 26px;border-bottom:1px dashed color-mix(in srgb,var(--line) 80%,transparent);font:400 21px/1.55 var(--f-body);color:var(--ink)}
+  #card.storymode .sline>span:first-child{grid-column:1;grid-row:1}
+  #card.storymode .sline .tr{grid-column:2;grid-row:1;font:600 23px/1.55 var(--f-body);letter-spacing:.02em;color:var(--olive)}
+  #card.storymode .sline .tools{grid-column:3;grid-row:1;align-self:center}
+  #card.storymode .sline:not(.said)::after{content:"· · ·";grid-column:2;grid-row:1;color:color-mix(in srgb,var(--muted) 60%,transparent);font:400 20px/1.55 var(--f-body);letter-spacing:.3em}
+  #card.storymode .sline:has(.tr)::after{content:none}
+  #card.storymode .sline .who{display:block;margin-bottom:2px;font:700 14px/1.3 var(--f-body);letter-spacing:.04em;color:var(--olive)}
+  #card.storymode .sline[aria-current="true"],#card.storymode .sline.playing{font:400 27px/1.45 var(--f-display);padding-block:20px;border-radius:12px;border-bottom-color:transparent}
+  #card.storymode .sline[aria-current="true"] .tr,#card.storymode .sline.playing .tr{font:700 28px/1.45 var(--f-body)}
+  #card.storymode .sline[aria-current="true"]::after{font-size:26px}
+  #card.storymode .story.hearing .sline[aria-current="true"]:not(.playing){font:400 21px/1.55 var(--f-body);padding-block:14px}
+  #card.storymode .story.hearing .sline[aria-current="true"]:not(.playing) .tr{font:600 23px/1.55 var(--f-body)}
+  #card.storymode .story.aronly .sline .tr{grid-column:1/3}
+  #card.storymode .story.aronly .sline::after{grid-column:1/3}
+  #card.storymode .sline .mic{width:52px;height:52px}
+}
 .card.storymode .prompt,.card.storymode .donehint,.card.storymode .task,.card.storymode .verdict,body.driving .story{display:none}
 body.driving .card.storymode .prompt{display:block}
 /* a story's quiz, once it ended: the grade is back on the card, over the mistakes made most often */

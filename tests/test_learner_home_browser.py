@@ -3249,3 +3249,22 @@ def test_without_the_servers_recording_it_asks_again_then_tells_the_server_it_us
     assert r["toldOnce"] == 1   # the same sentence again: asked again, told once
     assert r["notFound"] is None and r["askedNotFound"] == 1   # a 404 is not asked twice
     assert r["network"] == {"phrase": 903, "why": "network", "status": 0}
+
+
+# a story on a computer: the card takes the screen's width, and each line is the Hebrew and its transliteration side by side
+STORY_WIDE = """
+await sleep(1500);
+const c=CATS.find(c=>c.story&&PHRASES.filter(p=>p.cat===c.id).length>3);
+showView(""); openCat(c); await sleep(600);
+const ids=PHRASES.filter(p=>p.cat===c.id).map(p=>p.id); best[ids[0]]=90; openSentence(ids[1]); await sleep(300); drawStory();
+const card=document.getElementById("card").getBoundingClientRect(), said=document.querySelector("#story .sline.said");
+const he=said.querySelector("span").getBoundingClientRect(), tr=said.querySelector(".tr").getBoundingClientRect();
+out.wide=card.width>innerWidth*.85; out.side=Math.abs(he.top-tr.top)<12&&tr.right<he.left;
+out.big=parseFloat(getComputedStyle(said.querySelector(".tr")).fontSize);
+"""
+
+
+def test_a_story_on_a_computer_is_a_wide_page_with_the_hebrew_and_the_transliteration_side_by_side(site):
+    site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
+    r = site("dana@x.com", STORY_WIDE, width=1300)
+    assert (r["wide"], r["side"], r["big"] >= 22) == (True, True, True), r
