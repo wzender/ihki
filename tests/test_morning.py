@@ -183,3 +183,11 @@ def test_the_daily_talk_is_a_short_threaded_conversation_in_a_closed_language():
     assert turns_of(chat) == 6
     chat.sc = None   # a scenario card's talk: as long as before
     assert turns_of(chat) == MAX_TURNS
+
+
+def test_a_small_slip_is_let_go_to_keep_the_talk_flowing():
+    """#106: قاعد for قعد, a long vowel, a missing ال: the meaning is clear, so the talk goes on without a correction."""
+    sc = morning.scenario(morning.plan([said(L2[1], 40)], EARLIER))
+    prompt = system_prompt(sc, "f")
+    assert "KEEP THE FLOW, BE LIGHT" in prompt and "قاعد for قعد" in prompt
+    assert "KEEP THE TALK FLOWING" in prompt   # the practice tutor's own rule, under it

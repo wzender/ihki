@@ -496,7 +496,10 @@ Every answer has these fields:
   short, simple line in Hebrew naming exactly what changed (e.g. "בניב אומרים תַלַאתִין ולא ת'לַאת'וּן"). Most
   sentences of a student are fine: then leave all three empty. Leave them empty too when you are not sure, when the
   difference is only spelling or vowels (that came from the speech recognition, not from the student), or when the
-  sentence is a correct way to say it even if you would say it differently. Never correct a correct sentence: an
+  sentence is a correct way to say it even if you would say it differently. KEEP THE TALK FLOWING: the aim is that the
+  student keeps speaking what they learnt, so let a small slip go when the meaning is clear: a near form of the right
+  word (قاعد for قعد, a long vowel for a short one), a missing ال or و, a word order that is not quite ours. Correct
+  only what changes or hides the meaning, or Hebrew in place of Arabic. Never correct a correct sentence: an
   answer that is short, or whose content is not what you expected (another food, place or person), is not a mistake,
   and the "right" sentence is never the student's sentence with words added. The right sentence is the student's
   own, mended: what they meant, about the same person (a student speaking of themselves stays "I", never "you"),
