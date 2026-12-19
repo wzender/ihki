@@ -499,7 +499,10 @@ Every answer has these fields:
   sentence is a correct way to say it even if you would say it differently. KEEP THE TALK FLOWING: the aim is that the
   student keeps speaking what they learnt, so let a small slip go when the meaning is clear: a near form of the right
   word (قاعد for قعد, a long vowel for a short one), a missing ال or و, a word order that is not quite ours. Correct
-  only what changes or hides the meaning, or Hebrew in place of Arabic. Never correct a correct sentence: an
+  only what changes or hides the meaning, or Hebrew in place of Arabic. In the city dialect ق is said as a glottal
+  stop (قعد is said אַעַד), so the speech recognition may write عاد, اعد or أعد for قعد, آل for قال: that is said
+  right, never a mistake. When you cannot tell what they meant, do not make a sentence up for them: leave fix_* empty.
+  Never correct a correct sentence: an
   answer that is short, or whose content is not what you expected (another food, place or person), is not a mistake,
   and the "right" sentence is never the student's sentence with words added. The right sentence is the student's
   own, mended: what they meant, about the same person (a student speaking of themselves stays "I", never "you"),
@@ -601,6 +604,32 @@ def spoken(chat, n: int, part: str = "") -> str:
             return f"لا. {'قولي' if she else 'قول'}: " + "، ".join(right.split()) + "."
         return text
     return f"{right}. {text}"
+
+
+_SAY = re.compile(r"^قول[يى]?$")
+_HE_SAY = re.compile(r"^\s*לא[.!,]?\s*(?:תגיד|תגידי|תאמר|תאמרי|אמור|אמרי|תגיד/י|תגידו|קול|קולי)\b[^:]*:\s*[^.!?]*[.!?]\s*")
+
+
+def without_said_fix(data: dict) -> dict:
+    """The daily talk's message without the correction the model wrote in it too ("لا. قول: <the right sentence>."):
+    the app says the right sentence itself, from fix_ar, so it is not heard twice (and once otherwise than shown).
+    What is left asks them to say it again; nothing left: "مرة تانية!"."""
+    words = data.get("words") or []
+    norm_ar = lambda w: TASHKEEL.sub("", str(w.get("ar") or "")).strip(PUNCT + "?؟:،")
+    k = next((i for i, w in enumerate(words[:3]) if _SAY.match(norm_ar(w))), None)
+    if k is None or any(norm_ar(w) != "لا" for w in words[:k]):
+        return data
+    end = next((i for i in range(k + 1, len(words))
+                if re.search(r"[.!?؟]\s*$", str(words[i].get("tr") or "") + str(words[i].get("ar") or ""))), None)
+    if end is None:
+        return data
+    rest = words[end + 1:]
+    he = _HE_SAY.sub("", str(data.get("he") or "")).strip()
+    if not rest:
+        rest = [{"ar": "مرة", "tr": "מַרַّה", "he": "פעם", "name": False},
+                {"ar": "تانية!", "tr": "תַאנְיֵה!", "he": "נוספת", "name": False}]
+        he = "עוד פעם!"
+    return {**data, "words": rest, "he": he or str(data.get("he") or "")}
 
 
 def turns_of(chat) -> int:
@@ -810,6 +839,8 @@ class Tutor:
         if not fix["ar"] or not fix["note"] or NO_FIX.search(fix["note"]) or \
                 [norm(w) for w in fix["ar"].split()] == [norm(w) for w in text.split()]:
             fix = None   # no correction, or one that changes nothing: the model is not to correct a correct sentence
+        if fix and chat.sc and chat.sc.get("id") == "morning":
+            data = without_said_fix(data)   # the app says the right sentence itself, before the message
         reply = self.message(data, scenario_of(chat))
         summary = tidy_tr(data["summary"].strip()) if last else ""
         heard = tidy_tr(hebrew_marks(data["heard_tr"].strip())) or text

@@ -191,3 +191,11 @@ def test_a_small_slip_is_let_go_to_keep_the_talk_flowing():
     prompt = system_prompt(sc, "f")
     assert "KEEP THE FLOW, BE LIGHT" in prompt and "قاعد for قعد" in prompt
     assert "KEEP THE TALK FLOWING" in prompt   # the practice tutor's own rule, under it
+
+
+def test_the_talk_asks_real_questions_and_keeps_the_students_family_theirs():
+    """The talk of 17.12: "where is the door today?", "your son" for the student's "my son", the correction written in
+    the message too."""
+    prompt = system_prompt(morning.scenario(morning.plan([said(L2[1], 40)], EARLIER)), "m")
+    assert "never where a door or a house is" in prompt and "never copy its sentences" in prompt
+    assert "ابني stays ابني, never ابنك" in prompt and 'NEVER write "لا. قول"' in prompt

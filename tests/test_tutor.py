@@ -746,3 +746,27 @@ def test_the_you_pronoun_is_said_as_its_reading_has_it_to_a_man_or_a_woman():
     assert voiced_you("شو اسمك", "שוּ אִסְמֵכּ") == "شو اسمِكْ"
     assert voiced_you("كمان مرّة", "כַּמַאן מַרّה") == "كمان مرّة"   # a ك that is no pronoun: as it was
     assert voiced_you("كيف حالك", "כִּיף") == "كيف حالك"   # not as many words: as it was
+
+
+def test_the_daily_talks_correction_is_not_said_twice():
+    """The talk of 17.12: the app said "لا. قول: انا اكلت شاورمة" from fix_ar, and the message said it again, otherwise
+    (شوهاما). The message keeps only its ask to say it again."""
+    from app.tutor import without_said_fix
+    w = lambda ar, tr, he="": {"ar": ar, "tr": tr, "he": he, "name": False}
+    data = {"words": [w("لا.", "לַא."), w("قول:", "קוּל:"), w("انا", "אַנַא"), w("اكلت", "אַכַּלְת"),
+                      w("شوهاما.", "שוּהַאמַא."), w("مرة", "מַרַّה"), w("تانية!", "תַאנְיֵה!")],
+            "he": "לא. תגיד: אני אכלתי שווארמה. עוד פעם!"}
+    out = without_said_fix(data)
+    assert [x["ar"] for x in out["words"]] == ["مرة", "تانية!"] and out["he"] == "עוד פעם!"
+    only = without_said_fix({**data, "words": data["words"][:5], "he": "לא. תגיד: אני אכלתי שווארמה."})
+    assert [x["ar"] for x in only["words"]] == ["مرة", "تانية!"]
+    plain = {"words": [w("حلو!", "חִלוּ!"), w("مين", "מִין"), w("اكل؟", "אַכַּל?")], "he": "יופי! מי אכל?"}
+    assert without_said_fix(plain) == plain   # a message with no correction in it is left as it is
+
+
+def test_a_glottal_qaf_is_said_right():
+    """The city dialect says ق as a glottal stop: عاد for قعد is the recognizer's spelling, not a mistake."""
+    from app.tutor import system_prompt
+    prompt = system_prompt(SCENARIOS[0], "m")
+    assert "ق is said as a glottal" in prompt and "عاد, اعد or أعد for قعد" in prompt
+    assert "do not make a sentence up for" in prompt
