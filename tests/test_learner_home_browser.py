@@ -2845,16 +2845,17 @@ const mine=tcStudent(); setTr(mine.querySelector(".heard"),"אִחְנַא אַ�
 tcFix(mine,{tr:"אִחְנַא אַכַּלְנַא שַׁאוּרְמַה",note:"על עצמנו אומרים אַכַּלְנַא."});
 tcTutor({tr:"וֵין אַכַּלְתוּ?",he:"איפה אכלתם?",words:[],fix:{tr:"אִחְנַא אַכַּלְנַא שַׁאוּרְמַה"}});
 const fix=document.querySelector(".tc .tc-fix");
-out.wrong=fix.querySelector(".tc-fix-line.wrong").textContent; out.right=fix.querySelector(".tc-fix-line.right").textContent;
-out.colors=[getComputedStyle(fix.querySelector(".wrong")).color,getComputedStyle(fix.querySelector(".right")).color];
+out.wrong=!!fix.querySelector(".tc-fix-line.wrong"); out.right=fix.querySelector(".tc-fix-line.right").textContent;
+out.text=fix.textContent;
 out.again=document.querySelector(".tc .tc-msg.in:last-child").textContent.includes("אַכַּלְנַא");
 """
 
 
-def test_a_correction_shows_once_what_was_said_in_red_and_the_right_sentence_in_green(site):
+def test_a_correction_is_a_friendly_tip_how_it_is_said_never_the_mistake_struck_out(site):
     r = site("boss@x.com", SAID_RIGHT)
-    assert "אמרתם:" in r["wrong"] and "אַכַּלְתוּ" in r["wrong"] and "נכון:" in r["right"] and "אַכַּלְנַא" in r["right"]
-    assert r["colors"][0] != r["colors"][1] and not r["again"]   # two colours; the tutor's message does not repeat it
+    assert not r["wrong"] and "אַכַּלְתוּ" not in r["text"] and "אמרתם" not in r["text"]
+    assert "כך אומרים:" in r["right"] and "אַכַּלְנַא" in r["right"] and "על עצמנו" in r["text"]
+    assert not r["again"]   # two colours; the tutor's message does not repeat it
 
 
 MORNING_FIX_SAID = """
