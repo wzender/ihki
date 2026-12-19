@@ -764,9 +764,9 @@ def test_the_daily_talks_correction_is_not_said_twice():
     assert without_said_fix(plain) == plain   # a message with no correction in it is left as it is
 
 
-def test_a_glottal_qaf_is_said_right():
-    """The city dialect says ق as a glottal stop: عاد for قعد is the recognizer's spelling, not a mistake."""
+def test_how_the_dialect_is_spoken_or_spelled_is_never_a_mistake():
+    """What the recognizer wrote of a sound said the local way (a glottal ق), or how it spelled it, is right."""
     from app.tutor import system_prompt
     prompt = system_prompt(SCENARIOS[0], "m")
-    assert "ق is said as a glottal" in prompt and "عاد, اعد or أعد for قعد" in prompt
+    assert "You read a speech recognition, not their writing" in prompt and "ق said as a glottal stop" in prompt
     assert "do not make a sentence up for" in prompt

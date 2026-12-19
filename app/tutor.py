@@ -498,9 +498,9 @@ Every answer has these fields:
   difference is only spelling or vowels (that came from the speech recognition, not from the student), or when the
   sentence is a correct way to say it even if you would say it differently. KEEP THE TALK FLOWING: the aim is that the
   student keeps speaking what they learnt, so let a small slip go when the meaning is clear: a near form of the right
-  word (قاعد for قعد, a long vowel for a short one), a missing ال or و, a word order that is not quite ours. Correct
-  only what changes or hides the meaning, or Hebrew in place of Arabic. In the city dialect ق is said as a glottal
-  stop (قعد is said אַעַד), so the speech recognition may write عاد, اعد or أعد for قعد, آل for قال: that is said
+  word, a vowel, a missing small word, a word order that is not quite ours. Correct only what changes or hides the
+  meaning, or Hebrew in place of Arabic. You read a speech recognition, not their writing: what is how the dialect is
+  really spoken (a sound said the local way, as ق said as a glottal stop in the city) or how the machine spelled it is
   right, never a mistake. When you cannot tell what they meant, do not make a sentence up for them: leave fix_* empty.
   Never correct a correct sentence: an
   answer that is short, or whose content is not what you expected (another food, place or person), is not a mistake,
