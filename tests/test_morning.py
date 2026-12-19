@@ -109,7 +109,7 @@ def test_the_words_are_of_the_last_lesson_only():
     assert "A REAL MISTAKE IS CORRECTED" in prompt and "Never use a word of a later lesson" in prompt
 
 
-def test_the_morning_teacher_says_the_mistake_and_asks_for_it_again(monkeypatch):
+def test_the_morning_teacher_says_it_right_in_passing_and_goes_on(monkeypatch):
     from types import SimpleNamespace
     from app.tutor import spoken
     log = [{"from": "tutor", "ar": "شو اكلتو؟"},
@@ -118,14 +118,14 @@ def test_the_morning_teacher_says_the_mistake_and_asks_for_it_again(monkeypatch)
            {"from": "tutor", "ar": "شو اكلتو؟"}]
     teacher = SimpleNamespace(log=log, sc={"id": "morning"}, gender="f")
     assert spoken(teacher, 1) == "شو اكلتو؟" == spoken(teacher, 1, "reply")   # its message, no Hebrew
-    assert spoken(teacher, 1, "fix") == "لا. قولي: احنا، اكلنا، شاورما."   # apart, slowly; the mistake never said back
+    assert spoken(teacher, 1, "fix") == "بنقول: احنا، اكلنا، شاورما."   # apart, slowly; the mistake never said back
     he = SimpleNamespace(log=log, sc={"id": "morning"}, gender="m")
-    assert spoken(he, 1, "fix") == "لا. قول: احنا، اكلنا، شاورما."
+    assert spoken(he, 1, "fix") == "بنقول: احنا، اكلنا، شاورما."
     assert spoken(teacher, 0, "fix") == ""   # no correction before the opening
     role_play = SimpleNamespace(log=log, sc=None, gender="m")
     assert spoken(role_play, 1) == "احنا اكلنا شاورما. شو اكلتو؟"   # a scenario's character: the right sentence alone
     prompt = system_prompt(morning.scenario(morning.plan([], [])), "m")
-    assert "friendly, patient partner" in prompt and "IN ARABIC" in prompt and "never Hebrew" in prompt
+    assert "friendly, patient partner" in prompt and "Arabic only" in prompt and "never Hebrew" in prompt
 
 
 def test_a_lesson_without_its_own_scenario_gets_one_made_from_it_not_another_lessons(monkeypatch):
@@ -198,4 +198,5 @@ def test_the_talk_asks_real_questions_and_keeps_the_students_family_theirs():
     the message too."""
     prompt = system_prompt(morning.scenario(morning.plan([said(L2[1], 40)], EARLIER)), "m")
     assert "Real questions only" in prompt and "never copy its sentences" in prompt and "not a narrator" in prompt
-    assert '"mine", never "you" or "yours"' in prompt and 'NEVER write "لا. قول"' in prompt
+    assert '"mine", never "you" or "yours"' in prompt and 'NEVER write the right sentence in your message' in prompt
+    assert "THE TALK GOES ON, IT IS NOT A DRILL" in prompt and "never ask them to say it again" in prompt

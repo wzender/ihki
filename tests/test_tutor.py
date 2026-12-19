@@ -756,10 +756,11 @@ def test_the_daily_talks_correction_is_not_said_twice():
     data = {"words": [w("لا.", "לַא."), w("قول:", "קוּל:"), w("انا", "אַנַא"), w("اكلت", "אַכַּלְת"),
                       w("شوهاما.", "שוּהַאמַא."), w("مرة", "מַרַّה"), w("تانية!", "תַאנְיֵה!")],
             "he": "לא. תגיד: אני אכלתי שווארמה. עוד פעם!"}
-    out = without_said_fix(data)
-    assert [x["ar"] for x in out["words"]] == ["مرة", "تانية!"] and out["he"] == "עוד פעם!"
-    only = without_said_fix({**data, "words": data["words"][:5], "he": "לא. תגיד: אני אכלתי שווארמה."})
-    assert [x["ar"] for x in only["words"]] == ["مرة", "تانية!"]
+    out = without_said_fix(data)   # and no "say it again": the talk goes on
+    assert [x["ar"] for x in out["words"]] == ["حلو!"] and out["he"] == "יופי!"
+    on = without_said_fix({**data, "words": data["words"] + [w("مين", "מִין"), w("اكل؟", "אַכַּל?")],
+                           "he": "לא. תגיד: אני אכלתי שווארמה. עוד פעם! מי אכל?"})
+    assert [x["ar"] for x in on["words"]] == ["مين", "اكل؟"]
     plain = {"words": [w("حلو!", "חִלוּ!"), w("مين", "מִין"), w("اكل؟", "אַכַּל?")], "he": "יופי! מי אכל?"}
     assert without_said_fix(plain) == plain   # a message with no correction in it is left as it is
 

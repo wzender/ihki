@@ -600,8 +600,8 @@ def spoken(chat, n: int, part: str = "") -> str:
         # its message; the page plays them one after the other, with a chime before the correction
         if part == "fix":   # "no. say: <the right sentence, slowly>." The mistake is never said again (a teacher's
             # note: hearing it back is a nuisance); only the right way to say it
-            she = chat.gender == "f"
-            return f"لا. {'قولي' if she else 'قول'}: " + "، ".join(right.split()) + "."
+            # warmly, as a friend says it right in passing: "we say: ...", never "no" (#: "say it again" put them off)
+            return "بنقول: " + "، ".join(right.split()) + "."
         return text
     return f"{right}. {text}"
 
@@ -610,10 +610,27 @@ _SAY = re.compile(r"^قول[يى]?$")
 _HE_SAY = re.compile(r"^\s*לא[.!,]?\s*(?:תגיד|תגידי|תאמר|תאמרי|אמור|אמרי|תגיד/י|תגידו|קול|קולי)\b[^:]*:\s*[^.!?]*[.!?]\s*")
 
 
+_AGAIN = re.compile(r"^(?:مر[ةه]|كمان)$"), re.compile(r"^(?:تاني[ةه]|ثاني[ةه]|مر[ةه])$")
+_HE_AGAIN = re.compile(r"(?:עוד|שוב)\s*(?:פעם|הפעם)?\s*(?:אחת)?\s*[!.]?\s*$|פעם\s+(?:נוספת|שנייה|שניה)\s*[!.]?\s*$")
+
+
+def without_again(words: list) -> list:
+    """The words without an ask to say it again (مرة تانية! / كمان مرة!): a friend's talk goes on."""
+    bare = lambda w: TASHKEEL.sub("", str(w.get("ar") or "")).strip(PUNCT + "?؟")
+    out, i = [], 0
+    while i < len(words):
+        if i + 1 < len(words) and _AGAIN[0].match(bare(words[i])) and _AGAIN[1].match(bare(words[i + 1])):
+            i += 2
+            continue
+        out.append(words[i])
+        i += 1
+    return out
+
+
 def without_said_fix(data: dict) -> dict:
     """The daily talk's message without the correction the model wrote in it too ("لا. قول: <the right sentence>."):
     the app says the right sentence itself, from fix_ar, so it is not heard twice (and once otherwise than shown).
-    What is left asks them to say it again; nothing left: "مرة تانية!"."""
+    An ask to say it again goes too (the talk goes on, it is not a drill); nothing left: "حلو!"."""
     words = data.get("words") or []
     norm_ar = lambda w: TASHKEEL.sub("", str(w.get("ar") or "")).strip(PUNCT + "?؟:،")
     k = next((i for i, w in enumerate(words[:3]) if _SAY.match(norm_ar(w))), None)
@@ -623,12 +640,10 @@ def without_said_fix(data: dict) -> dict:
                 if re.search(r"[.!?؟]\s*$", str(words[i].get("tr") or "") + str(words[i].get("ar") or ""))), None)
     if end is None:
         return data
-    rest = words[end + 1:]
-    he = _HE_SAY.sub("", str(data.get("he") or "")).strip()
+    rest = without_again(words[end + 1:])
+    he = _HE_AGAIN.sub("", _HE_SAY.sub("", str(data.get("he") or ""))).strip()
     if not rest:
-        rest = [{"ar": "مرة", "tr": "מַרַّה", "he": "פעם", "name": False},
-                {"ar": "تانية!", "tr": "תַאנְיֵה!", "he": "נוספת", "name": False}]
-        he = "עוד פעם!"
+        rest, he = [{"ar": "حلو!", "tr": "חִלוּ!", "he": "יופי!", "name": False}], "יופי!"
     return {**data, "words": rest, "he": he or str(data.get("he") or "")}
 
 
