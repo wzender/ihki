@@ -97,12 +97,16 @@ def memory(chats: list[dict]) -> dict:
     return {"fixes": fixes, "said": said, "summaries": summaries}
 
 
+WHO, WHO_AR = "ראמי", "رامي"   # the daily talk's partner, every day and every lesson
+
+
 def plan(attempts: list[dict], chats: list[dict], lesson: str | None = None) -> dict:
-    """The day's plan: the lesson, the character (that lesson's scenario), and what the talk practises."""
+    """The day's plan: the lesson, its frame (that lesson's scenario), and what the talk practises. The partner is
+    always Rami, whatever the lesson: the student talks every day with the same friend, who knows them."""
     at = current_lesson(lesson, attempts)
     sc = tutor.scenario_for(at)   # the lesson's own, or one made from it: never another lesson's frame
     mem = memory(chats)
-    return {"lesson": at, "base": sc["id"], "who": sc["who"], "ar": sc["ar"], "she": bool(sc["she"]),
+    return {"lesson": at, "base": sc["id"], "who": WHO, "ar": WHO_AR, "she": False,
             "weak": weak_sentences(attempts, at), "fixes": mem["fixes"], "new": new_words(attempts, at),
             "said": mem["said"], "summaries": mem["summaries"], "knows": bool(mem["said"])}
 

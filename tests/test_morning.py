@@ -37,7 +37,7 @@ def test_the_plan_takes_the_hard_sentences_the_mistakes_and_new_words():
     good, hard, harder = L2[0], L2[1], L2[2]
     attempts = [said(good, 95), said(hard, 60), said(hard, 50), said(harder, 30)]
     p = morning.plan(attempts, EARLIER)
-    assert p["lesson"] == "2" and p["base"] == "l2" and p["who"] == BY_ID["l2"]["who"]   # the lesson of their recordings
+    assert p["lesson"] == "2" and p["base"] == "l2" and p["who"] == "ראמי"   # the lesson of their recordings; always Rami
     assert [w["tr"] for w in p["weak"]] == [harder["tr"], hard["tr"]]   # the lowest first; a sentence said well is not
     assert p["fixes"][0]["note"] == "בניב אומרים תַלַאתִין" and "اسمي دانة وعندي اخت بتتجوز" in p["said"]
     assert p["summaries"] == ["עבדת יפה על המספרים"] and p["knows"]
@@ -200,3 +200,13 @@ def test_the_talk_asks_real_questions_and_keeps_the_students_family_theirs():
     assert "Real questions only" in prompt and "never copy its sentences" in prompt and "not a narrator" in prompt
     assert '"mine", never "you" or "yours"' in prompt and 'NEVER write the right sentence in your message' in prompt
     assert "THE TALK GOES ON, IT IS NOT A DRILL" in prompt and "never ask them to say it again" in prompt
+
+
+def test_the_daily_talk_is_always_with_rami_whatever_the_lesson():
+    """Rami is the student's daily partner: another lesson's character never takes his place."""
+    from app import tutor
+    others = {sc["lesson"] for sc in tutor.SCENARIOS if sc["who"] != "ראמי"}
+    for lesson in sorted(others)[:5] + ["1", "11.1"]:
+        p = morning.plan([], [], lesson)
+        assert (p["who"], p["ar"], p["she"]) == ("ראמי", "رامي", False)
+        assert morning.scenario(p)["who"] == "ראמי" and morning.shown(p)["who"] == "ראמי"
