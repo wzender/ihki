@@ -382,8 +382,12 @@ def prepare_class(auth: SupabaseAuth, actor: dict[str, Any], operation: str, *, 
             check_edition(after["edition"], after["lessons"], after["subject"] or "ערבית", collections)
         except ClassManagementError as exc:
             raise TeacherOperationError(str(exc), code="class_edition_invalid") from exc
+    # only a homework this change gives is checked: one the class already had (its topic since removed from the
+    # course, or its lesson since taken off) never blocks an unrelated change (its features, its schedule...)
+    had = {item["topic"] for item in (before or {}).get("homeworks") or []} \
+        if operation not in {"assign_homework", "set_class_content", "create_class", "update_class"} else set()
     if topic_lessons is not None and any(topic_lessons.get(item["topic"]) not in after["lessons"]
-                                         for item in after["homeworks"]):
+                                         for item in after["homeworks"] if item["topic"] not in had):
         raise TeacherOperationError("שיעורי הבית הם נושא מאחד משיעורי הכיתה", code="homework_topic_not_in_lessons")
     if daily_video_ids is not None and any(item["video"] not in daily_video_ids for item in after["dailies"]):
         raise TeacherOperationError("סרטון יומי אינו בספרייה", code="daily_video_not_in_library", category="not_found")

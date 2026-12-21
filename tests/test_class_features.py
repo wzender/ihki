@@ -94,3 +94,17 @@ def test_a_table_without_the_column_saves_the_class_and_asks_for_the_sql():
     assert auth.classes_edition_missing and auth.classes_features_missing
     assert "features" not in sent[-1] and "edition" not in sent[-1] and sent[-1]["name"] == "חדשה"
     assert "add column if not exists features" in class_management.MIGRATE_FEATURES
+
+
+def test_a_homework_whose_topic_is_gone_never_blocks_turning_a_feature_on():
+    """Class 42 (21.12): its old homework's topic left the course, and every change to the class was refused."""
+    store = FeatureStore()
+    store.class_rows[0]["homeworks"] = [{"topic": "gone-topic", "due": None}]
+    lessons = {"some-topic": "1"}   # the course's topics now: the homework's is gone
+    plan = ops.prepare_class(store, ADMIN, "set_class_features", class_id=1, features=["tutor.morning"],
+                             topic_lessons=lessons)
+    ops.apply_class(store, ADMIN, plan)
+    assert store.class_rows[0]["features"] == ["tutor.morning"]
+    with pytest.raises(ops.TeacherOperationError):   # a homework given now is still checked
+        ops.prepare_class(store, ADMIN, "assign_homework", class_id=1, homeworks=[{"topic": "gone-topic"}],
+                          topic_lessons=lessons)
