@@ -589,6 +589,7 @@ CLASS_WEEK_GOAL = 25   # sentences a student, for the class's shared goal of the
 CLASS_WEEK_TTL = 300   # seconds a class's week totals are kept before they are read again
 STREAK_LOOKBACK = 120   # days of practice read for the evening streak reminder (a longer streak shows as this many)
 STREAK_GROUP = 50   # accounts read together for it (a group too big to read whole is halved)
+STREAK_RECENT = 14   # days read first for it: only a streak that long has the whole STREAK_LOOKBACK read
 FREEZE_DAYS = 7   # a missed day is forgiven once in this many days (the streak's "יום חופש")
 
 
@@ -937,14 +938,14 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             return {}
         ids = {u["id"]: u["email"].lower() for u in a.users() if u["email"].lower() in emails}
         now = datetime.now(LOCAL_TZ)
-        since, until = now - timedelta(days=STREAK_LOOKBACK), now + timedelta(minutes=1)
+        until = now + timedelta(minutes=1)
         by: dict[str, list[dict]] = {}
         skipped: list[str] = []
 
         def read(group: list[str]) -> None:
             """The attempts of a group of accounts, read whole: a group too big to read at once is halved, so one
             busy class never costs everyone their reminder; only one account too busy to read alone is left out."""
-            rows, truncated = a.scoped_attempts(set(group), since, until)
+            rows, truncated = a.scoped_attempts(set(group), since, until)   # `since`: the read's window, now
             if truncated:
                 if len(group) == 1:
                     skipped.append(group[0])
@@ -955,9 +956,20 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             for r in rows:
                 by.setdefault(ids.get(r["user_id"], ""), []).append(r)
 
+        # first the last STREAK_RECENT days only: who practised today, and most streaks, are known from them; only an
+        # account whose run reaches back to that window's start has its whole STREAK_LOOKBACK days read
+        since = now - timedelta(days=STREAK_RECENT)
         users = sorted(ids)
         for start in range(0, len(users), STREAK_GROUP):
             read(users[start:start + STREAK_GROUP])
+        longer = [u for u in users if u not in skipped
+                  and practice_streak(by.get(ids[u], []))["current"] >= STREAK_RECENT - 2]
+        if longer:
+            since = now - timedelta(days=STREAK_LOOKBACK)
+            for u in longer:
+                by.pop(ids[u], None)
+            for start in range(0, len(longer), STREAK_GROUP):
+                read(longer[start:start + STREAK_GROUP])
         if skipped:
             log.warning("streak reminders: %d accounts with too many attempts to read in %d days left out",
                         len(skipped), STREAK_LOOKBACK)

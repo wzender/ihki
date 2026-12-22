@@ -295,8 +295,8 @@ def test_remind_streaks_once_a_day_and_only_when_at_stake(monkeypatch):
                 "c@x.com": {"current": 1, "last": "2026-11-01"}}     # too short; new@x.com has no streak
     assert p.remind_streaks(streaks_of, "2026-11-02") == 1
     assert sent == [("A@x.com", "streak")] and asked[0] == {"a@x.com", "b@x.com", "c@x.com", "new@x.com"}
-    assert p.remind_streaks(streaks_of, "2026-11-02") == 0     # a@x.com was marked for today
-    assert asked[-1] == {"b@x.com", "c@x.com", "new@x.com"}
+    assert p.remind_streaks(streaks_of, "2026-11-02") == 0     # everyone was looked at today: no one's practice
+    assert len(asked) == 1                                       # is read again in the evening's later rounds
     assert p.remind_streaks(streaks_of, "2026-11-03") == 2     # a new day: a, and b whose last practice is now yesterday
 
 
@@ -452,6 +452,7 @@ def test_streaks_are_read_in_groups_so_many_attempts_never_cost_everyone_their_r
     monkeypatch.setattr(pushes, "status_loop", no_loop)
     monkeypatch.setattr(pushes, "streak_loop", keep)
     monkeypatch.setattr(main, "STREAK_GROUP", 4)
+    monkeypatch.setattr(main, "STREAK_RECENT", 14)
     today = datetime.now(LOCAL_TZ).replace(hour=9)
     people = [f"u{i}" for i in range(10)]
 
@@ -462,15 +463,18 @@ def test_streaks_are_read_in_groups_so_many_attempts_never_cost_everyone_their_r
             return [{"id": u, "email": f"{u}@b.c"} for u in people]
 
         def scoped_attempts(self, ids, since, until):
-            self.calls.append(len(ids))
+            self.calls.append((len(ids), (until - since).days))
+            days = {"u7": 50, "u3": 15}   # u7 practised 50 days in a row (too many rows to read alone), u3 15
             rows = [{"user_id": u, "created_at": (today - timedelta(days=d)).isoformat()}
-                    for u in sorted(ids) for d in range(3 if u != "u7" else 50)]
-            return (rows[:6], True) if len(rows) > 6 else (rows, False)   # u7 alone is too many; so is any 3
+                    for u in sorted(ids) for d in range(days.get(u, 3)) if today - timedelta(days=d) >= since]
+            return (rows[:16], True) if len(rows) > 16 else (rows, False)   # at most 16 rows a read
 
     auth = ManyAttempts()
     with TestClient(create_app(scorer_for(emissions(["ħ"])), SawtakTTS("k", cache_dir=tmp_path), auth=auth,
                                tutor=Tutor(object()))):
         streaks = got["streaks_of"]({f"{u}@b.c" for u in people})
     assert "u7@b.c" not in streaks and len(streaks) == 9   # only the one too busy to read alone is left out
-    assert all(s["current"] == 3 for s in streaks.values())
-    assert max(auth.calls) <= 4   # never all at once
+    assert streaks["u3@b.c"]["current"] == 15   # a long streak has its whole history read
+    assert all(s["current"] == 3 for e, s in streaks.items() if e != "u3@b.c")
+    assert max(n for n, _ in auth.calls) <= 4   # never all at once
+    assert {n for n, days in auth.calls if days > 14} <= {1, 2}   # the long read: only u3 and u7, not everyone

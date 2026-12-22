@@ -192,7 +192,11 @@ class Push:
         sent = 0
         for row in rows:
             msg = streak_payload(streaks.get(row["email"].lower()), day)
-            if msg and self.send(row, msg):
+            if msg is None:   # nothing to remind of, and nothing will be later today: practised already, or no streak
+                # that practising today would not itself keep. Marked as looked at, so the next rounds (every
+                # CHECK_EVERY until midnight) read no one's practice again; only a send that failed is tried again
+                self._sent(row["endpoint"], day, "last_streak")
+            elif self.send(row, msg):
                 sent += 1
                 self._sent(row["endpoint"], day, "last_streak")
         return sent
