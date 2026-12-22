@@ -588,6 +588,7 @@ def weekly_practice_days(rows: list[dict]) -> int:
 CLASS_WEEK_GOAL = 25   # sentences a student, for the class's shared goal of the week
 CLASS_WEEK_TTL = 300   # seconds a class's week totals are kept before they are read again
 STREAK_LOOKBACK = 120   # days of practice read for the evening streak reminder (a longer streak shows as this many)
+STREAK_GROUP = 50   # accounts read together for it (a group too big to read whole is halved)
 FREEZE_DAYS = 7   # a missed day is forgiven once in this many days (the streak's "יום חופש")
 
 
@@ -936,14 +937,31 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             return {}
         ids = {u["id"]: u["email"].lower() for u in a.users() if u["email"].lower() in emails}
         now = datetime.now(LOCAL_TZ)
-        rows, truncated = a.scoped_attempts(set(ids), now - timedelta(days=STREAK_LOOKBACK), now + timedelta(minutes=1))
-        if truncated:
-            log.warning("streak reminders skipped: too many attempts to read in %d days", STREAK_LOOKBACK)
-            return {}
+        since, until = now - timedelta(days=STREAK_LOOKBACK), now + timedelta(minutes=1)
         by: dict[str, list[dict]] = {}
-        for r in rows:
-            by.setdefault(ids.get(r["user_id"], ""), []).append(r)
-        return {email: practice_streak(by.get(email, [])) for email in ids.values()}
+        skipped: list[str] = []
+
+        def read(group: list[str]) -> None:
+            """The attempts of a group of accounts, read whole: a group too big to read at once is halved, so one
+            busy class never costs everyone their reminder; only one account too busy to read alone is left out."""
+            rows, truncated = a.scoped_attempts(set(group), since, until)
+            if truncated:
+                if len(group) == 1:
+                    skipped.append(group[0])
+                    return
+                read(group[:len(group) // 2])
+                read(group[len(group) // 2:])
+                return
+            for r in rows:
+                by.setdefault(ids.get(r["user_id"], ""), []).append(r)
+
+        users = sorted(ids)
+        for start in range(0, len(users), STREAK_GROUP):
+            read(users[start:start + STREAK_GROUP])
+        if skipped:
+            log.warning("streak reminders: %d accounts with too many attempts to read in %d days left out",
+                        len(skipped), STREAK_LOOKBACK)
+        return {email: practice_streak(by.get(email, [])) for uid, email in ids.items() if uid not in skipped}
 
     def morning_status() -> dict:
         """What the developers' morning push tells (see pushes.status_payload); each part is left out if it fails."""

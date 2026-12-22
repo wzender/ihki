@@ -426,3 +426,51 @@ def test_the_offer_reports_its_steps_and_the_admin_reads_the_funnel(monkeypatch,
         assert f["days"] == 7 and f["steps"]["shown"] == 1 and f["steps"]["accepted"] == 1 and f["steps"]["declined"] == 0
         assert f["places"]["video"]["accepted"] == 1 and f["places"]["home"] == dict.fromkeys(f["steps"], 0) | {"shown": 1}
     assert [e[:3] for e in auth.events][0] == ("push_prompt", "shown", {"step": "shown", "where": "video"})
+
+
+def test_streaks_are_read_in_groups_so_many_attempts_never_cost_everyone_their_reminder(monkeypatch, tmp_path):
+    """22.12: "streak reminders skipped: too many attempts to read in 120 days": all attempts were read in one
+    bounded query, and when they were too many nobody was reminded. Now a group too big is halved; only an account
+    too busy to read alone is left out."""
+    from datetime import datetime, timedelta
+    from fastapi.testclient import TestClient
+    from test_scoring import emissions, scorer_for
+    from app import main
+    from app.main import create_app, LOCAL_TZ
+    from app.tts import SawtakTTS
+    from app.tutor import Tutor
+
+    got = {}
+
+    async def keep(push, streaks_of, *a, **k):
+        got["streaks_of"] = streaks_of
+
+    async def no_loop(*a, **k):
+        return None
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", pushes.new_private_key())
+    monkeypatch.setattr(pushes, "loop", no_loop)
+    monkeypatch.setattr(pushes, "status_loop", no_loop)
+    monkeypatch.setattr(pushes, "streak_loop", keep)
+    monkeypatch.setattr(main, "STREAK_GROUP", 4)
+    today = datetime.now(LOCAL_TZ).replace(hour=9)
+    people = [f"u{i}" for i in range(10)]
+
+    class ManyAttempts(BroadcastAuth):
+        calls = []
+
+        def users(self):
+            return [{"id": u, "email": f"{u}@b.c"} for u in people]
+
+        def scoped_attempts(self, ids, since, until):
+            self.calls.append(len(ids))
+            rows = [{"user_id": u, "created_at": (today - timedelta(days=d)).isoformat()}
+                    for u in sorted(ids) for d in range(3 if u != "u7" else 50)]
+            return (rows[:6], True) if len(rows) > 6 else (rows, False)   # u7 alone is too many; so is any 3
+
+    auth = ManyAttempts()
+    with TestClient(create_app(scorer_for(emissions(["ħ"])), SawtakTTS("k", cache_dir=tmp_path), auth=auth,
+                               tutor=Tutor(object()))):
+        streaks = got["streaks_of"]({f"{u}@b.c" for u in people})
+    assert "u7@b.c" not in streaks and len(streaks) == 9   # only the one too busy to read alone is left out
+    assert all(s["current"] == 3 for s in streaks.values())
+    assert max(auth.calls) <= 4   # never all at once
