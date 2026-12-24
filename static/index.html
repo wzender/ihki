@@ -1002,6 +1002,7 @@ html.a11y-contrast{--e-a:#d8b4ff;--e-t:#8fd0ff;--e-y:#70ff9b;--e-n:#ffb45b;--e-s
 .bar .btn small{font:600 11px/1.2 var(--f-body);color:var(--muted)}
 .bar .btn.primary small{color:inherit}
 .bar .btn .ic{margin:2px 0 1px}
+#speedBtn b{font:800 15px/1.2 var(--f-body);margin:2px 0 1px;direction:ltr}
 .bar .cd{display:flex;align-items:center;gap:4px;line-height:1}
 .btn.primary{background:var(--olive);border-color:var(--olive);color:var(--on-olive)}
 .btn:disabled{opacity:.45;cursor:default}
@@ -2322,6 +2323,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
     </div>
     <div class="row bar">
       <button class="btn" id="speakBtn" title="השמעת התשובה" aria-label="השמעת התשובה"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg><small>השמע</small></button>
+      <button class="btn" id="speedBtn" title="מהירות ההשמעה: לחיצה מאטה (x1, x0.8, x0.6) ומשמיעה שוב" aria-label="מהירות ההשמעה"><b id="speedNow">x1</b><small>מהירות</small></button>
       <button class="btn" id="playMine" title="ההקלטה שלי, אחרי שהקלטתם" aria-label="ההקלטה שלי" disabled><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><small>הקלטה</small></button>
       <button class="btn" id="prevBtn" title="המשפט הקודם" aria-label="המשפט הקודם"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg><small>הקודם</small></button>
       <button class="btn" id="nextBtn" title="המשפט הבא" aria-label="המשפט הבא"><span class="cd"><b id="nextLeft"></b><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></span><small>הבא</small></button>
@@ -2767,7 +2769,7 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
 <dialog id="setDlg" aria-labelledby="setTitle">
   <div class="dlg-head"><h2 id="setTitle">הגדרות אישיות</h2><button class="btn" id="setClose">סגירה</button></div>
   <div class="voicebox">
-    <label>מהירות<select id="speed"><option value="0.8">x0.8</option><option value="1">x1</option><option value="1.5">x1.5</option></select></label>
+    <label>מהירות<select id="speed"><option value="0.6">x0.6</option><option value="0.8">x0.8</option><option value="1">x1</option><option value="1.5">x1.5</option></select></label>
     <label>הקראת המשפט בעברית<input type="checkbox" id="readHe"></label>
     <label>מעבר אוטומטי למשפט הבא<input type="checkbox" id="autoNextOn"></label>
     <label>סיום הקלטה ידני (לחיצה על המיקרופון)<input type="checkbox" id="manualStopOn"></label>
@@ -3202,7 +3204,11 @@ function restoreLessons(){   // on sign-in: each class's lesson, the server's, o
   }
 }
 async function saveLesson(k,id){   // throws when the server refuses the choice; when it cannot keep it, the device does
-  const key=lessonKey(k); k.currentLesson=id; store.set(key,{lesson:id,synced:false});
+  const key=lessonKey(k);
+  // #126: a topic left open in another lesson no longer leads "ממשיכים": the lesson just chosen does
+  const open=id!==k.currentLesson&&CATS.find(c=>c.id===cat);
+  if(open&&open.lesson!==id){ cat=""; store.set("ihki.cat",""); }
+  k.currentLesson=id; store.set(key,{lesson:id,synced:false});
   if(PREVIEW) return;   // a teacher viewing as a student: the device keeps it (the server keeps a student's only)
   let res;
   try{ res=await api(`/api/me/classes/${k.id}/current-lesson`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({lesson:id})}); }
@@ -7618,8 +7624,18 @@ $("manualStopOn").onchange=()=>store.set("ihki.manualStop",$("manualStopOn").che
 $("autoNextOn").onchange=()=>{ store.set("ihki.autoNext",$("autoNextOn").checked); if(!$("autoNextOn").checked) cancelAutoNext(); };
 // Speed of the Arabic answer. The provider has no speed setting: the browser plays the same audio slower or faster, at the same pitch.
 $("speed").value=String(store.get("ihki.speed",1)); if(!$("speed").value) $("speed").value="1";
-$("speed").onchange=()=>store.set("ihki.speed",+$("speed").value);
+const showSpeed=()=>{ const b=$("speedNow"); if(b) b.textContent="x"+(+$("speed").value||1); };
+$("speed").onchange=()=>{ store.set("ihki.speed",+$("speed").value); showSpeed(); };
 const answerRate=()=>+$("speed").value||1;
+/* The speed beside "השמע" (students did not find it in the settings): each tap slows the answer down a step, x1, x0.8,
+   x0.6 and back to x1, keeps it (the settings show the same), and plays the answer at once at the new speed. */
+const SPEED_STEPS=[1,.8,.6];
+$("speedBtn").onclick=()=>{
+  const now=answerRate(), next=SPEED_STEPS[(SPEED_STEPS.indexOf(now)+1)%SPEED_STEPS.length]||1;
+  $("speed").value=String(next); store.set("ihki.speed",next); showSpeed();
+  $("speakBtn").click();
+};
+showSpeed();
 function answerPlayer(url){ const a=new Audio(url); a.preservesPitch=true; a.playbackRate=answerRate(); return a; }
 let playbackContext=null;
 function unlockPlayback(){

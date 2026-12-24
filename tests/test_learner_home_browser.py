@@ -3269,3 +3269,41 @@ def test_a_story_on_a_computer_is_a_wide_page_with_the_hebrew_and_the_transliter
     site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
     r = site("dana@x.com", STORY_WIDE, width=1300)
     assert (r["wide"], r["side"], r["big"] >= 22) == (True, True, True), r
+
+
+SPEED_BESIDE_PLAY = """
+await sleep(1500);
+const c=CATS.find(c=>PHRASES.filter(p=>p.cat===c.id).length>2);
+showView(""); openCat(c); await sleep(500); openSentence(PHRASES.find(p=>p.cat===c.id).id); await sleep(300);
+let played=0; $("speakBtn").onclick=()=>{ played++; };
+const steps=[]; for(let i=0;i<4;i++){ $("speedBtn").click(); steps.push($("speedNow").textContent); }
+out.steps=steps; out.played=played; out.kept=store.get("ihki.speed",1); out.setting=$("speed").value;
+out.shown=$("speedBtn").previousElementSibling===$("speakBtn")&&!$("speedBtn").hidden;   // right beside "השמע"
+"""
+
+
+def test_the_speed_is_beside_play_slowing_down_a_step_at_a_tap_and_playing_again(site):
+    """Students did not find the speed in the settings: it is beside "השמע", x1 → x0.8 → x0.6 → x1."""
+    site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
+    r = site("dana@x.com", SPEED_BESIDE_PLAY)
+    assert r["shown"] and r["steps"] == ["x0.8", "x0.6", "x1", "x0.8"] and r["played"] == 4, r
+    assert r["kept"] == 0.8 and r["setting"] == "0.8"   # kept, and the settings show the same
+
+
+CHANGE_WITH_OPEN_TOPIC = """
+await sleep(1500);
+const open=CATS.find(c=>c.lesson==="5"); cat=open.id; store.set("ihki.cat",cat);
+document.querySelector("#vids .focus-change").click();
+await until(()=>document.getElementById("lessonDlg").open);
+document.querySelector('#lessonDlg input[value="3"]').checked=true;
+document.querySelector("#lessonDlg form").requestSubmit();
+await until(()=>document.querySelector("#vids .focus-where span")?.textContent.includes("שיעור 3"));
+out.continueTitle=[...document.querySelectorAll("#vids .focus-action strong")].map(s=>s.textContent);
+"""
+
+
+def test_a_topic_left_open_in_the_old_lesson_does_not_hold_the_home_after_a_change(site):
+    """#126: the student chose lesson 15, and "ממשיכים בשיעור 14" stayed: the topic they had left open there."""
+    site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
+    r = site("dana@x.com", CHANGE_WITH_OPEN_TOPIC)
+    assert any("ממשיכים בשיעור 3" in t for t in r["continueTitle"]), r
