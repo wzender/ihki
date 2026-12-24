@@ -836,7 +836,7 @@ document.getElementById("vtConjClose").click(); out.closed=!open("vtConjDlg");
 
 def test_a_click_on_a_verb_shows_all_its_forms(site):
     r = site("boss@x.com", VERB_CONJ)
-    assert r["open"] and r["title"] == "שאל" and r["heads"] == ["", "עבר", "הווה", "עתיד"]
+    assert r["open"] and r["title"] == "שאל" and r["heads"] == ["", "עבר", "עתיד", "הווה"]   # the workbook's order (#125)
     assert r["rows"] == 8 and r["cells"] == 24 and not r["arabic"]   # every pronoun, three tenses, no Arabic script
     assert not r["wide"] and r["closed"]   # fits a phone's width
 

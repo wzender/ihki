@@ -288,7 +288,7 @@ def test_a_verb_of_the_table_opens_all_its_forms(client):
                                     client.get(f"/api/verb-table/{ids[he]}", headers=as_(who)).json()["tenses"]}
     for p in verbs:   # every verb: three tenses, eight pronouns, nothing empty
         card = client.get(f"/api/verb-table/{p['id']}", headers=as_("beth")).json()
-        assert [t["id"] for t in card["tenses"]] == ["past", "present", "future"] and len(card["pronouns"]) == 8, p["he"]
+        assert [t["id"] for t in card["tenses"]] == ["past", "future", "present"] and len(card["pronouns"]) == 8, p["he"]
         assert all(f["tr"] for t in card["tenses"] for f in t["forms"]), p["he"]
     went = forms("הלך")   # LEX's own
     assert went["past"][0] == "רֻחֵת" and went["past"][3] == "רַאח" and went["future"][3] == "יִרוּח"

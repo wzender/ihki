@@ -248,8 +248,9 @@ def conjugation_table(he: str, base: tuple[str, str] | None = None) -> dict | No
             for p, tr in enumerate(built or []):
                 forms[p] = forms[p] or tr
     present = [now or (table_forms.present(f, p) if f else "") for p, (now, f) in enumerate(zip(present, future))]
+    # in the workbook's order (#125): past, future, present
     tenses = [{"id": i, "name": n, "forms": [{"tr": tr} for tr in f]} for i, n, f in
-              (("past", "עבר", past), ("present", "הווה", present), ("future", "עתיד", future))]
+              (("past", "עבר", past), ("future", "עתיד", future), ("present", "הווה", present))]
     tenses = [t for t in tenses if any(f["tr"] for f in t["forms"])]
     if not tenses:
         return None
