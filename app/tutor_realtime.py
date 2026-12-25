@@ -1,0 +1,110 @@
+"""יאללה נדבר as a live voice call with ChatGPT (a trial, behind the switch tutor.openai_live): OpenAI's realtime model
+hears the student, answers and speaks in one go, as ChatGPT's voice mode does, so the talk flows. Our tutor still
+writes the rest of each turn after it: the page sends what was said both ways (POST /api/tutor/live/{id}/said) and the
+tutor (Tutor.annotate) gives the Hebrew letters, the translation, a correction and, at the end, the summary, shown in
+the chat as a typed turn is. The student never sees Arabic script: the page shows the tutor's Hebrew letters only.
+
+The page talks to OpenAI directly (WebRTC), with a short-lived client secret this server makes with OPENAI_API_KEY
+(POST /v1/realtime/client_secrets), so the key stays here. The session is made here too: the conversation's own
+instructions (its scenario, the lesson's words, the daily talk's plan) with a voice-call ending, the part's voice,
+OpenAI's transcription of the student in Arabic, and a calm turn detection that gives the student time to answer."""
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+
+API = "https://api.openai.com/v1"
+CALLS_URL = API + "/realtime/calls"   # where the page sends its WebRTC offer, with the client secret
+DEFAULT_MODEL = "gpt-realtime-2.1"
+VOICES = {False: "cedar", True: "marin"}   # a man's part, a woman's
+TRANSCRIBE_MODEL = "gpt-4o-transcribe"
+TIMEOUT = 20
+# dollars per million tokens: (text in, cached text in, text out, audio in, cached audio in, audio out). An estimate
+# from the published prices, for the summary's cost line; a model not listed has the full model's.
+PRICES = {"gpt-realtime-2.1": (4.0, 0.4, 16.0, 32.0, 0.4, 64.0),
+          "gpt-realtime-2.1-mini": (0.6, 0.06, 2.4, 10.0, 0.3, 20.0)}
+
+
+class RealtimeUnavailable(Exception):
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+def model() -> str:
+    return os.environ.get("OPENAI_REALTIME_MODEL", "").strip() or DEFAULT_MODEL
+
+
+def voice_call(system: str, opening: str, turns: int, done: int) -> str:
+    """The conversation's instructions for a voice call: the same tutor, speaking instead of writing JSON."""
+    left = max(1, turns - done)
+    return f"""{system}
+
+THIS CONVERSATION IS NOW A LIVE VOICE CALL. Forget the answer's fields above (heard_tr, words, fix_*, summary): never
+say or write JSON, field names or Hebrew letters. Just speak, as {"she" if "woman" in system[:300] else "he"} would on the phone:
+your message in spoken Palestinian Arabic only, one or two short sentences, warm and natural, at an easy pace for a
+beginner. Everything above about the lesson, the words the student knows, leading with one question at a time and
+correcting gently still holds. A real mistake: say the right sentence once in passing, as a friend does ("بنقول ..."),
+and go on; never ask them to repeat it. If you did not catch what they said, say so kindly in simple words.
+The app shows the student the Hebrew letters, the translation and the corrections on screen: you only speak.
+The call lasts {left} more sentence{"s" if left != 1 else ""} of the student. After their last one, answer it and say goodbye
+warmly in one sentence, and ask nothing more.
+
+Begin the call by saying exactly this, and nothing else: {opening}"""
+
+
+def session(system: str, opening: str, turns: int, done: int, she: bool, keywords: list[str]) -> dict:
+    """The realtime session the client secret is made for."""
+    prompt = " ".join(keywords[:60])
+    return {"type": "realtime", "model": model(), "instructions": voice_call(system, opening, turns, done),
+            "output_modalities": ["audio"],
+            "audio": {"input": {"transcription": {"model": TRANSCRIBE_MODEL, "language": "ar",
+                                                  **({"prompt": prompt} if prompt else {})},
+                                "noise_reduction": {"type": "near_field"},
+                                # a beginner thinks before answering (#106): wait for the sentence to end
+                                "turn_detection": {"type": "semantic_vad", "eagerness": "low"}},
+                      "output": {"voice": VOICES[bool(she)]}}}
+
+
+def client_secret(key: str, body: dict) -> dict:
+    """A short-lived secret for the page's call: {"value", "expires_at"}. RealtimeUnavailable when OpenAI refuses."""
+    req = urllib.request.Request(API + "/realtime/client_secrets",
+                                 data=json.dumps({"session": body}).encode(),
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                          "User-Agent": "ihki/1.0"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
+            data = json.load(res)
+    except urllib.error.HTTPError as e:
+        detail = e.read()[:1000].decode("utf-8", "replace")
+        try:
+            detail = json.loads(detail).get("error", {}).get("message") or detail
+        except (ValueError, AttributeError):
+            pass
+        raise RealtimeUnavailable(detail.strip()[:300] or "refused", e.code) from None
+    except (OSError, ValueError) as e:
+        raise RealtimeUnavailable(f"no answer ({e})") from None
+    if not isinstance(data, dict) or not data.get("value"):
+        raise RealtimeUnavailable("no client secret in the answer")
+    return {"value": data["value"], "expires_at": data.get("expires_at")}
+
+
+def _n(d, *path) -> int:
+    for k in path:
+        d = d.get(k) if isinstance(d, dict) else None
+    return d if isinstance(d, int) and d > 0 else 0
+
+
+def cost(usage: dict | None, name: str = "") -> float:
+    """The dollars of one response of the realtime model, from response.done's usage (an estimate)."""
+    if not isinstance(usage, dict):
+        return 0.0
+    t_in, t_cached, t_out, a_in, a_cached, a_out = PRICES.get(name or model(), PRICES[DEFAULT_MODEL])
+    i, o = usage.get("input_token_details") or {}, usage.get("output_token_details") or {}
+    text_cached, audio_cached = _n(i, "cached_tokens_details", "text_tokens"), _n(i, "cached_tokens_details", "audio_tokens")
+    text_in, audio_in = max(0, _n(i, "text_tokens") - text_cached), max(0, _n(i, "audio_tokens") - audio_cached)
+    dollars = (text_in * t_in + text_cached * t_cached + audio_in * a_in + audio_cached * a_cached
+               + _n(o, "text_tokens") * t_out + _n(o, "audio_tokens") * a_out) / 1e6
+    return round(min(dollars, 5.0), 6)   # a page's report is not trusted beyond a sane bound

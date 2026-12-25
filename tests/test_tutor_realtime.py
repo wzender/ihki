@@ -1,0 +1,103 @@
+"""יאללה נדבר as a live ChatGPT voice call (a trial, the switch tutor.openai_live; app/tutor_realtime.py): the page gets
+a short-lived secret made with the server's OpenAI key for a session built from the conversation itself (its
+instructions as a voice call, the part's voice, a calm turn detection), connects to OpenAI, and sends each exchange
+back; the tutor writes the turn (Hebrew letters, translation, correction, summary) and what the call cost is counted."""
+import io
+import json
+
+import pytest
+
+from app import tutor_realtime
+from test_tutor import FakeClient, TutorAuth, answer, bearer, client, start
+
+
+class Answer(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class FakeOpenAI:
+    def __init__(self, status=200):
+        self.seen, self.status = [], status
+
+    def __call__(self, req, timeout=None):
+        self.seen.append((req.full_url, req.headers.get("Authorization"), json.loads(req.data)))
+        if self.status != 200:
+            import urllib.error
+            raise urllib.error.HTTPError(req.full_url, self.status, "no", {},
+                                         io.BytesIO(b'{"error":{"message":"Incorrect API key"}}'))
+        return Answer(json.dumps({"value": "ek_123", "expires_at": 1}).encode())
+
+
+@pytest.fixture
+def openai(monkeypatch):
+    monkeypatch.setenv("FEATURE_PINS", "tutor.openai_live:admin=on")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    fake = FakeOpenAI()
+    monkeypatch.setattr(tutor_realtime.urllib.request, "urlopen", fake)
+    return fake
+
+
+USAGE = {"input_token_details": {"text_tokens": 3000, "audio_tokens": 600,
+                                 "cached_tokens_details": {"text_tokens": 2000, "audio_tokens": 0}},
+         "output_token_details": {"text_tokens": 40, "audio_tokens": 1200}}
+
+
+def test_the_call_is_chatgpts_with_the_conversations_own_session_and_the_key_kept_here(openai):
+    with client(TutorAuth(), FakeClient()) as c:
+        info = c.get("/api/tutor", headers=bearer("teacher")).json()
+        assert info["live"] is True and info["live_engine"] == "openai"
+        chat = start(c, scenario="l3").json()   # רובה: a woman's part
+        d = c.post("/api/tutor/live", json={"id": chat["id"]}, headers=bearer("teacher")).json()
+        assert d == {"engine": "openai", "client_secret": "ek_123", "calls_url": "https://api.openai.com/v1/realtime/calls",
+                     "model": "gpt-realtime-2.1", "chat_id": chat["id"], "since": 0}
+        ((url, auth, body),) = openai.seen
+        s = body["session"]
+        assert url.endswith("/realtime/client_secrets") and auth == "Bearer sk-test" and "sk-test" not in json.dumps(d)
+        assert s["audio"]["output"]["voice"] == "marin" and s["audio"]["input"]["turn_detection"]["eagerness"] == "low"
+        assert s["audio"]["input"]["transcription"]["language"] == "ar"
+        assert "LIVE VOICE CALL" in s["instructions"] and chat["message"]["ar"] in s["instructions"].split("exactly this")[-1]
+        assert "never ask them to repeat" in s["instructions"]
+
+
+def test_each_exchange_becomes_a_turn_written_by_the_tutor_and_its_cost_is_counted(openai):
+    with client(TutorAuth(), FakeClient(script={2: answer(fix="انا مبسوط كتير", note="כך אומרים")})) as c:
+        chat = start(c).json()
+        opening = c.post(f"/api/tutor/live/{chat['id']}/said", json={"said": "", "reply": "", "usage": USAGE},
+                         headers=bearer("teacher"))
+        assert opening.json() == {"turn": 0}   # the opening line: only its cost
+        r = c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
+                   json={"said": "انا مبسوط", "reply": "كيف حالك؟", "usage": USAGE})
+        assert r.json() == {"turn": 1}
+        ((turn,),) = [c.get(f"/api/tutor/live/{chat['id']}?since=0", headers=bearer("teacher")).json()["turns"]]
+        assert turn["heard"] == "אַנַא מַבְּסוּט" and turn["reply"]["tr"] == "כִּיף חַאלַ-כּ?" and turn["fix"]["note"] == "כך אומרים"
+        live = c.app.state.tutor.get_any(chat["id"])
+        assert live.rt_cost == pytest.approx(2 * tutor_realtime.cost(USAGE))
+        assert "«كيف حالك؟»" in json.dumps(live.messages[-2], ensure_ascii=False)   # the tutor fills the spoken answer
+
+
+def test_the_cost_of_a_response_follows_the_prices_and_a_page_cannot_inflate_it():
+    # 1000 text in at $4/M, 2000 cached at $0.4/M, 600 audio in at $32/M, 40 text out at $16/M, 1200 audio out at $64/M
+    assert tutor_realtime.cost(USAGE, "gpt-realtime-2.1") == pytest.approx((4000 + 800 + 19200 + 640 + 76800) / 1e6)
+    assert tutor_realtime.cost({"output_token_details": {"audio_tokens": 10 ** 12}}) == 5.0
+    assert tutor_realtime.cost("junk") == 0.0
+
+
+def test_without_the_switch_or_the_key_there_is_no_chatgpt_call(monkeypatch, openai):
+    monkeypatch.delenv("OPENAI_API_KEY")
+    with client(TutorAuth(), FakeClient()) as c:
+        assert c.get("/api/tutor", headers=bearer("teacher")).json()["live_engine"] == "eleven"
+        chat = start(c).json()
+        assert c.post(f"/api/tutor/live/{chat['id']}/said", json={"said": "x", "reply": "y"},
+                      headers=bearer("teacher")).status_code == 403
+
+
+def test_openai_refusing_says_why(monkeypatch, openai):
+    openai.status = 401
+    with client(TutorAuth(), FakeClient()) as c:
+        chat = start(c).json()
+        r = c.post("/api/tutor/live", json={"id": chat["id"]}, headers=bearer("teacher"))
+        assert r.status_code == 503 and "OpenAI" in r.json()["detail"] and "Incorrect API key" in r.json()["detail"]

@@ -91,6 +91,7 @@ from .grok_mcp import build as build_grok_mcp, oauth_urls
 from .mcp_diagnostics import McpPathNormalizer
 from . import glossary
 from . import tutor_agent
+from . import tutor_realtime
 from . import user_lookup
 from . import library as video_library
 from . import teacher_operations
@@ -4131,7 +4132,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         missing = [name for name in ("ELEVEN_LABS_API_KEY", "ELEVEN_LABS_TUTOR_VOICE_ID", "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID")
                    if not keys.get(name)]
         return {"available": True, "turns": MAX_TURNS, "voice": bool(key and male),
-                "stt": eleven_hears(user), "live": eleven_calls(user) and bool(key and male), "voice_missing": missing,
+                "stt": eleven_hears(user), "live": openai_calls(user) or (eleven_calls(user) and bool(key and male)),
+                "live_engine": "openai" if openai_calls(user) else "eleven", "voice_missing": missing,
                 "daily_limit": limit,
                 "left": None if limit is None else max(0, limit - t.started(student, day, seed)),
                 "morning": has_permission(user, "tutor.morning") if app.state.auth else True,
@@ -4889,8 +4891,10 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
     def eleven_switch(user: dict | None, feature: str) -> bool:
         """Whether one of יאללה נדבר's ElevenLabs trials is on for this account: its own exception, else its tier's
         switch, developers included (their "*" does not turn a trial on: they too see it as it is while it is off)."""
-        if not app.state.keys.get("ELEVEN_LABS_API_KEY"):
-            return False
+        return bool(app.state.keys.get("ELEVEN_LABS_API_KEY")) and trial_switch(user, feature)
+
+    def trial_switch(user: dict | None, feature: str) -> bool:
+        """Whether a trial switch is on for this account: its own exception, else its tier's (see eleven_switch)."""
         if app.state.auth is None:
             return True
         own = (user or {}).get("overrides", {}).get(feature)
@@ -4910,6 +4914,11 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         """Whether this account may talk to the tutor in a live voice call (tutor.eleven_agent, see tutor_agent.py)."""
         return eleven_switch(user, "tutor.eleven_agent")
 
+    def openai_calls(user: dict | None) -> bool:
+        """Whether this account talks to the tutor in a live ChatGPT voice call (tutor.openai_live, tutor_realtime.py):
+        the switch, and an OpenAI key to make the call with."""
+        return bool(app.state.keys.get("OPENAI_API_KEY")) and trial_switch(user, "tutor.openai_live")
+
     # ---- the live call (a trial): an ElevenLabs agent hears and speaks; this server writes the answers ----
     agents = tutor_agent.AgentSetup()
 
@@ -4928,13 +4937,27 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         """A live call in the student's conversation {"id"}: the signed address for the page's ElevenLabs client, the
         voice of the part, the line the call opens with (the tutor's latest message) and the lesson's words to listen
         for. 403 when the trial is off for the account, 503 with the setting's name when one is missing."""
-        if not eleven_calls(user):
+        openai = openai_calls(user)
+        if not openai and not eleven_calls(user):
             raise HTTPException(403, "השיחה הקולית החיה כבויה לחשבון הזה")
         t = tutor_for(user)
         chat = t.get(str(body.get("id", "")), user["id"] if user else None)
         if chat is None or chat.done:
             raise HTTPException(410, "השיחה הזו כבר לא פעילה")
         sc = scenario_of(chat)
+        if openai:   # ChatGPT hears and speaks (tutor_realtime.py); the page connects to OpenAI with a short-lived secret
+            learnt, _ = tutor_vocabulary(sc["lesson"])
+            opening = next((m for m in reversed(chat.log) if m.get("from") == "tutor"), {}).get("ar", "")
+            body_ = tutor_realtime.session(chat.system, opening, tutor_turns_of(chat), chat.turns, bool(sc.get("she")),
+                                           [ar for ar, _tr, _he in reversed(learnt)])
+            try:
+                secret = await asyncio.to_thread(tutor_realtime.client_secret, app.state.keys.get("OPENAI_API_KEY"), body_)
+            except tutor_realtime.RealtimeUnavailable as e:
+                record_failure(app.state.auth, "model")
+                log.warning("ChatGPT live call not started: %s", e)
+                raise HTTPException(503, f"השיחה החיה לא התחילה: OpenAI ענה {e.status or ''} ({e})".replace("  ", " "))
+            return {"engine": "openai", "client_secret": secret["value"], "calls_url": tutor_realtime.CALLS_URL,
+                    "model": body_["model"], "chat_id": chat.id, "since": len(chat.live)}
         key, voice = tutor_voice(bool(sc.get("she")))
         if not voice:
             raise HTTPException(503, "השיחה החיה צריכה קול: לא נבחר קול ליאללה נדבר (ELEVEN_LABS_TUTOR_VOICE_ID).")
@@ -4961,6 +4984,42 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(410, "השיחה הזו כבר לא פעילה")
         cost = sees_cost(user)
         return {"turns": [tutor_for_viewer(x, cost) for x in chat.live[since:]], "done": chat.done}
+
+    @app.post("/api/tutor/live/{chat_id}/said", dependencies=[Depends(talks)])
+    async def tutor_live_said(chat_id: str, tasks: BackgroundTasks, body: dict = Body(...),
+                              user: dict | None = Depends(signed_in)):
+        """A turn of a ChatGPT call (tutor_realtime.py): {"said": the student's words as OpenAI heard them, "reply": what
+        the voice model said in answer, "usage": its response.done usage}. The tutor writes the rest of the turn, which
+        the page then fetches with the call's other turns (GET /api/tutor/live/{id}). {"turn": its number} or 409 once
+        the conversation has ended."""
+        if not openai_calls(user):
+            raise HTTPException(403, "השיחה הקולית החיה כבויה לחשבון הזה")
+        t = tutor_for(user)
+        chat = t.get(chat_id, user["id"] if user else None)
+        if chat is None:
+            raise HTTPException(410, "השיחה הזו כבר לא פעילה")
+        said, reply = (" ".join(str(body.get(k) or "").split())[:MAX_TEXT] for k in ("said", "reply"))
+        usage = body.get("usage")
+
+        def run():
+            with chat.lock:
+                chat.rt_cost += tutor_realtime.cost(usage, str(body.get("model") or ""))
+                if chat.done:
+                    return None
+                if not said or not reply:   # nothing heard, or nothing said: only its cost counts
+                    return chat.turns
+                try:
+                    chat.live.append(t.annotate(chat, said, reply))
+                except TutorUnavailable as e:
+                    record_failure(app.state.auth, "model")
+                    chat.live.append({"error": str(e), "said": said})
+                return chat.turns
+        n = await asyncio.to_thread(run)
+        if chat.user_id and app.state.auth:
+            tasks.add_task(app.state.auth.save_tutor_chat, chat.row())
+        if n is None:
+            raise HTTPException(409, "השיחה הסתיימה")
+        return {"turn": n}
 
     async def agent_llm(request: Request, tasks: BackgroundTasks):
         """The live call's model (see tutor_agent.py): the agent's request in, the tutor's turn run on the student's

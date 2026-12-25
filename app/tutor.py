@@ -536,7 +536,8 @@ def usage_of(chat) -> dict:
     eleven = round(chat.tts_cost + eleven_stt_cost(chat.stt_seconds), 6)
     return {"model": chat.model, "input_tokens": chat.input_tokens, "output_tokens": chat.output_tokens,
             "model_cost": claude, "tts_chars": chat.tts_chars, "stt_seconds": round(chat.stt_seconds, 1),
-            "eleven_cost": eleven, "cost": None if claude is None else claude + eleven}
+            "eleven_cost": eleven, **({"realtime_cost": round(chat.rt_cost, 6)} if chat.rt_cost else {}),
+            "cost": None if claude is None else claude + eleven + chat.rt_cost}
 
 
 def heard_for(chat, seconds: float) -> None:
@@ -685,6 +686,7 @@ class Chat:
     tts_chars: int = 0   # ElevenLabs: the characters the tutor's voice said (each play is billed anew)
     tts_cost: float = 0.0   # their dollars, by each play's model
     stt_seconds: float = 0.0   # ElevenLabs: the seconds of the student's speech it recognized
+    rt_cost: float = 0.0   # OpenAI's realtime voice model in a live ChatGPT call (tutor_realtime.cost), in dollars
     model: str = DEFAULT_MODEL
     live: list[dict] = field(default_factory=list)   # the turns of a live call (tutor_agent), for the page to show
     sc: dict | None = None   # the scenario when it is not one of SCENARIOS (the morning talk, made for the student)
@@ -840,13 +842,32 @@ class Tutor:
         counted, and can be said again."""
         if chat.done:
             raise ValueError("the conversation has ended")
-        turns = turns_of(chat)
-        last = chat.turns + 1 >= turns
+        last = chat.turns + 1 >= turns_of(chat)
         messages = chat.messages + [{"role": "user", "content": text}]
         if last:
             messages = last_turn(self.model, messages, "This is the student's last sentence. Answer it and say "
                                  "goodbye warmly, and write the summary.")
-        data = self._answer(chat, messages)
+        return self._finish(chat, text, self._answer(chat, messages), last)
+
+    def annotate(self, chat: Chat, text: str, said: str) -> dict:
+        """A turn of a live voice call with ChatGPT (tutor_realtime.py): the student's sentence `text` (as OpenAI heard
+        it) and what the voice model already said aloud in answer (`said`, Arabic). The tutor writes the rest of the
+        turn for it, as for a typed one: the Hebrew letters, the translation, a correction, the summary at the end.
+        Same result as `turn`."""
+        if chat.done:
+            raise ValueError("the conversation has ended")
+        last = chat.turns + 1 >= turns_of(chat)
+        note = ("This turn was spoken in a live voice call, and your message has already been said aloud: "
+                f"«{said}». Fill every field for exactly that message: its words in order (mend only the spelling "
+                "of this machine transcript), and its translation. Judge the student's sentence as always.")
+        if last:
+            note += " This is the student's last sentence: write the summary."
+        return self._finish(chat, text, self._answer(chat, last_turn(self.model, chat.messages + [
+            {"role": "user", "content": text}], note)), last)
+
+    def _finish(self, chat: Chat, text: str, data: dict, last: bool) -> dict:
+        """The turn out of the model's answer `data` to the student's `text`: kept in the log, and as the page gets it."""
+        turns = turns_of(chat)
         chat.turns += 1
         chat.done = last
         fix = {"ar": data["fix_ar"].strip(), "tr": tidy_tr(hebrew_marks(data["fix_tr"].strip())),

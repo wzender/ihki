@@ -379,3 +379,23 @@ def test_monitoring_shows_each_settings_voice_by_name(keys_env, tmp_path, monkey
         assert {v["purpose"]: (v["voice_id"], v["name"]) for v in got["voices"]} == {
             "playback": ("", "כבוי"), "tutor-male": ("added001", "Yousef"), "tutor-female": ("", "")}
         assert c.get("/api/eleven-voices-in-use", headers=bearer("student")).status_code in (401, 403)
+
+
+def test_an_openai_key_is_tried_with_openai_before_it_is_kept(monkeypatch):
+    """The ChatGPT call's key (OPENAI_API_KEY): asked for the model list, which costs nothing; a refused key says so."""
+    import io
+    import urllib.error
+    from app import keystore
+    seen = []
+
+    def urlopen(req, timeout=None):
+        seen.append((req.full_url, req.headers.get("Authorization")))
+        if "bad" in req.headers.get("Authorization"):
+            raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b""))
+        return io.BytesIO(b"{}")
+    monkeypatch.setattr(keystore.urllib.request, "urlopen", urlopen)
+    keystore.check("OPENAI_API_KEY", "sk-good")
+    assert seen == [("https://api.openai.com/v1/models", "Bearer sk-good")]
+    with pytest.raises(keystore.KeyRefused, match="OpenAI"):
+        keystore.check("OPENAI_API_KEY", "sk-bad")
+    assert "OPENAI_API_KEY" in keystore.NAMES and "OPENAI_API_KEY" not in keystore.PUBLIC

@@ -3307,3 +3307,54 @@ def test_a_topic_left_open_in_the_old_lesson_does_not_hold_the_home_after_a_chan
     site.auth.rows[("dana@x.com", 7)] = {"current_lesson": "5"}
     r = site("dana@x.com", CHANGE_WITH_OPEN_TOPIC)
     assert any("ממשיכים בשיעור 3" in t for t in r["continueTitle"]), r
+
+
+TUTOR_CHATGPT_CALL = """
+await sleep(800);
+const real=window.fetch, said=[]; let offer=null;
+window.fetch=(url,opts={})=>{ const u=String(url);
+  if(u.includes("/api/tutor/start")) return Promise.resolve(new Response(JSON.stringify({id:"chat1",turns:10,left:null,
+    message:{ar:"كيف حالك؟",tr:"כִּיף חַאלַכּ?",he:"מה שלומך?",words:[]}}),{status:200}));
+  if(u.endsWith("/api/tutor/live")) return Promise.resolve(new Response(JSON.stringify({engine:"openai",client_secret:"ek_1",
+    calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0}),{status:200}));
+  if(u.startsWith("https://openai.test/")){ offer={auth:opts.headers.Authorization,type:opts.headers["Content-Type"],sdp:opts.body};
+    return Promise.resolve(new Response("v=0 answer",{status:201})); }
+  if(u.includes("/api/tutor/live/chat1/said")){ said.push(JSON.parse(opts.body)); return Promise.resolve(new Response('{"turn":1}',{status:200})); }
+  if(u.includes("/api/tutor/live/chat1")) return Promise.resolve(new Response(JSON.stringify({done:false,turns:said.some(s=>s.said)?[
+    {heard:"אַנַא מַבְּסוּט",fix:null,reply:{ar:"تمام",tr:"תַמַאם",he:"מצוין",words:[]},summary:null,turn:1,turns:10,done:false}]:[]}),{status:200}));
+  return real(url,opts); };
+let channel=null, closed=0;
+window.RTCPeerConnection=class{ constructor(){ this.connectionState="new"; }
+  createDataChannel(name){ channel={name,sent:[],send(x){ this.sent.push(JSON.parse(x)); },close(){}}; return channel; }
+  addTrack(){} async createOffer(){ return {type:"offer",sdp:"v=0 offer"}; } async setLocalDescription(){}
+  async setRemoteDescription(a){ this.remote=a; setTimeout(()=>channel.onopen&&channel.onopen(),0); } close(){ closed++; } };
+navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
+localStorage.setItem("ihki.tutorGender",JSON.stringify("m"));
+TUTOR_INFO={available:true,voice:false,stt:false,live:true,live_engine:"openai",turns:10,left:null,scenarios:[]};
+openTutorChat({id:"l2",lesson:"2",title:"היכרות",who:"ח'ליל",ar:"خليل",she:false});
+await until(()=>document.querySelector(".tc .tc-msg.in"),5000);
+const btn=document.querySelector(".tc .tc-call");
+btn.click(); await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);
+out.offer=offer; out.channel=channel.name; out.first=channel.sent[0];
+const ev=m=>channel.onmessage({data:JSON.stringify(m)});
+ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"كيف حالك؟"}]}],usage:{a:1}}});   // the opening
+ev({type:"conversation.item.input_audio_transcription.completed",transcript:"انا مبسوط"});
+ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"تمام"}]}],usage:{b:2}}});
+await until(()=>document.querySelector(".tc .tc-msg.out .heard")?.textContent,5000);
+
+out.said=said; out.heard=document.querySelector(".tc .tc-msg.out .heard").textContent;
+out.arabicShown=/[\\u0600-\\u06ff]/.test([...document.querySelectorAll(".tc .tc-msg")].map(m=>m.querySelector(".heard,.tr")?.textContent||"").join(" "));
+btn.click(); await sleep(200); out.closed=closed; out.after=btn.textContent;
+"""
+
+
+def test_the_chatgpt_call_connects_to_openai_and_the_tutor_writes_each_turn(site):
+    """ChatGPT hears and speaks (WebRTC with the server's short-lived secret); each exchange goes to the server, whose
+    tutor writes the turn; the student sees it in Hebrew letters, never in Arabic script."""
+    r = site("boss@x.com", TUTOR_CHATGPT_CALL)
+    assert r["offer"] == {"auth": "Bearer ek_1", "type": "application/sdp", "sdp": "v=0 offer"}
+    assert r["channel"] == "oai-events" and r["first"] == {"type": "response.create"}
+    assert r["said"] == [{"said": "", "reply": "", "usage": {"a": 1}, "model": "gpt-realtime-2.1"},
+                         {"said": "انا مبسوط", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1"}]
+    assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False
+    assert r["closed"] == 1 and r["after"] == "📞"

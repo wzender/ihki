@@ -4544,6 +4544,7 @@ function tcCostLine(u){
   const model=u.model_cost===undefined?u.cost:u.model_cost;   // a turn from before ElevenLabs was counted: the model's alone
   let line=`עלות משוערת: ${tcMoney(u.cost)} · ${u.model}: ${tcMoney(model)} (${he(tokens)} טוקנים)`;
   if(u.eleven_cost!==undefined) line+=` · ElevenLabs: ${tcMoney(u.eleven_cost)} (${he(u.tts_chars)} תווי קול, ${he(u.stt_seconds)} שניות זיהוי)`;
+  if(u.realtime_cost!==undefined) line+=` · ChatGPT (קול חי): ${tcMoney(u.realtime_cost)}`;
   return line;
 }
 function tcCostUpdate(t,u){   // the summary's cost line, again when the goodbye has been said (its voice is counted too)
@@ -4572,6 +4573,7 @@ async function tcCall(){
     const r=await api("/api/tutor/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:tc.id})});
     const d=await r.json().catch(()=>({})); if(tc!==t) return;
     if(!r.ok) return fail(d.detail||"השיחה החיה לא התחילה. נסו שוב.");
+    if(d.engine==="openai"){ await tcOpenAiCall(d,t,btn); return; }
     const lib=await tcLoadSdk(d.sdk).catch(()=>null); if(tc!==t) return;
     if(!lib) return fail("לא נטען רכיב השיחה של ElevenLabs. בדקו את החיבור ונסו שוב.");
     tc.since=d.since;
@@ -4589,6 +4591,57 @@ async function tcCall(){
   }catch(e){
     fail(/permission|notallowed/i.test(String(e&&(e.name||e.message)))?"אין גישה למיקרופון. אשרו גישה בהגדרות הדפדפן.":`השיחה החיה לא התחילה (${e&&e.message||e}).`);
   }
+}
+/* The ChatGPT call (the switch tutor.openai_live, tutor_realtime.py): WebRTC to OpenAI with the server's short-lived
+   secret. OpenAI hears, answers and speaks; after each answer the page sends both sides' words to the server
+   (POST /api/tutor/live/{id}/said), whose tutor writes the turn (the Hebrew letters, the translation, a correction, the
+   summary), fetched and shown as the other call's turns are. The words OpenAI heard or said are never shown: they are
+   in Arabic script, and the student reads Arabic only in Hebrew letters. */
+async function tcOpenAiCall(d,t,btn){
+  const pc=new RTCPeerConnection(), out=new Audio(); out.autoplay=true;
+  let mic=null, heard=null, waiting=null, timer=0, first=true;
+  const end=()=>{ clearTimeout(timer); try{ dc.close(); }catch{} try{ pc.close(); }catch{}
+    if(mic) mic.getTracks().forEach(x=>x.stop()); out.srcObject=null; };
+  const say=text=>{ if(tc===t&&tc.call) tc.live.textContent=text; };
+  const listening="🔴 בשיחה · דברו בערבית";
+  const send=()=>{   // the answer just said, with the student's words it answered (none for the opening line)
+    clearTimeout(timer); if(!waiting) return; const w=waiting; waiting=null;
+    const said=w.opening?"":(heard||""); heard=null;
+    api(`/api/tutor/live/${encodeURIComponent(d.chat_id)}/said`,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({said,reply:w.opening?"":w.reply,usage:w.usage,model:d.model})})
+      .then(()=>{ if(tc===t) tcCallPull(); }).catch(()=>{});
+  };
+  pc.ontrack=e=>{ out.srcObject=e.streams[0]; };
+  const dc=pc.createDataChannel("oai-events");
+  dc.onopen=()=>dc.send(JSON.stringify({type:"response.create"}));   // the conversation's opening line
+  dc.onmessage=e=>{
+    let m; try{ m=JSON.parse(e.data); }catch{ return; }
+    if(tc!==t) return;
+    if(m.type==="input_audio_buffer.speech_started") say("🎙️ שומעים אתכם…");
+    else if(m.type==="output_audio_buffer.started") say(`${tc.s.who} ${tc.s.she?"מדברת":"מדבר"}…`);
+    else if(m.type==="output_audio_buffer.stopped") say(listening);
+    else if(m.type==="conversation.item.input_audio_transcription.completed"){ heard=m.transcript||""; send(); }
+    else if(m.type==="response.done"){
+      const r=m.response||{}, reply=(r.output||[]).flatMap(o=>o.content||[]).map(c=>c.transcript||c.text||"").join(" ").trim();
+      waiting={reply,usage:r.usage,opening:first}; first=false;
+      if(waiting.opening||heard!==null) send(); else timer=setTimeout(send,4000);   // the transcript is on its way
+    }
+    else if(m.type==="error"&&m.error) tcNote(`השיחה החיה: ${m.error.message||m.error.code||"שגיאה"}`,"bad trial");
+  };
+  try{
+    mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    if(tc!==t||!tc.calling){ end(); return; }
+    pc.addTrack(mic.getTracks()[0],mic);
+    const offer=await pc.createOffer(); await pc.setLocalDescription(offer);
+    const r=await fetch(d.calls_url,{method:"POST",body:offer.sdp,
+      headers:{Authorization:`Bearer ${d.client_secret}`,"Content-Type":"application/sdp"}});
+    if(!r.ok) throw new Error(`OpenAI ${r.status}`);
+    await pc.setRemoteDescription({type:"answer",sdp:await r.text()});
+  }catch(e){ end(); throw e; }
+  if(tc!==t||!tc.calling){ end(); return; }
+  pc.onconnectionstatechange=()=>{ if(["failed","closed","disconnected"].includes(pc.connectionState)&&tc===t&&tc.call) tcCallEnded(); };
+  tc.since=d.since; tc.call={endSession:end}; tc.calling=false;
+  btn.textContent="📵"; btn.setAttribute("aria-label","ניתוק השיחה הקולית"); tc.live.textContent=listening;
 }
 function tcHangUp(){ if(!tc) return; tc.calling=false; const c=tc.call; tc.call=null; if(c) try{ c.endSession(); }catch{} tcCallEnded(); }
 function tcCallEnded(){

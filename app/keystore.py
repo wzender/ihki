@@ -36,6 +36,7 @@ NAMES = {"SAWTAK_API_KEY": "Sawtak Arabi · השמעת התשובה", "ANTHROPIC
          "ELEVEN_LABS_VOICE_ID": "ElevenLabs · הקול (ELEVEN_LABS_VOICE_ID)",
          "ELEVEN_LABS_TUTOR_VOICE_ID": "יאללה נדבר · קול פלסטיני לדמות גבר (ElevenLabs)",
          "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": "יאללה נדבר · קול פלסטיני לדמות אישה (ElevenLabs)",
+         "OPENAI_API_KEY": "OpenAI · יאללה נדבר בשיחה קולית חיה של ChatGPT (ניסיון)",
          "STATIONS_WEBHOOK_URL": "Webhook למשרד (Make): תחנות המסלול (כפתור אישור והקלטות) ובקשות הצטרפות"}
 # the ElevenLabs voices the panel's picker sets: what each is for (the page filters the list by it)
 VOICE_SETTINGS = {"ELEVEN_LABS_VOICE_ID": "playback", "ELEVEN_LABS_TUTOR_VOICE_ID": "tutor-male",
@@ -45,7 +46,7 @@ FALLBACK = {"ANTHROPIC_API_KEY": ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"), "SAWTA
             "TUTOR_MODEL": ("TUTOR_MODEL",), "ELEVEN_LABS_API_KEY": ("ELEVEN_LABS_API_KEY",),
             "ELEVEN_LABS_VOICE_ID": ("ELEVEN_LABS_VOICE_ID",), "ELEVEN_LABS_TUTOR_VOICE_ID": ("ELEVEN_LABS_TUTOR_VOICE_ID",),
             "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID": ("ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID",),
-            "STATIONS_WEBHOOK_URL": ("STATIONS_WEBHOOK_URL",)}
+            "STATIONS_WEBHOOK_URL": ("STATIONS_WEBHOOK_URL",), "OPENAI_API_KEY": ("OPENAI_API_KEY",)}
 PUBLIC = frozenset({"TUTOR_MODEL", "ELEVEN_LABS_VOICE_ID", "ELEVEN_LABS_TUTOR_VOICE_ID",
                     "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID"})   # settings the panel may show in full
 ELEVEN_URL = "https://api.elevenlabs.io/v1"
@@ -57,6 +58,7 @@ MODEL_CHOICES = [("claude-haiku-5-5", "Haiku 5.5 · ברירת המחדל, הז�
                  ("gemini-3.6-flash", "Gemini 3.6 Flash (מפתח Gemini)"), ("gemini-3.8-flash", "Gemini 3.8 Flash (מפתח Gemini)")]
 MODEL_ID = re.compile(r"^(?:claude|gemini)-[a-z0-9][a-z0-9.-]{2,60}$")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+OPENAI_URL = "https://api.openai.com/v1"
 MAX_LEN = 300
 TIMEOUT = 15
 CREATE_APP_SECRETS = ("create table public.app_secrets (name text primary key check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID','STATIONS_WEBHOOK_URL')), "
@@ -219,6 +221,17 @@ def check(name: str, value: str, anthropic_key: str = "", gemini_key: str = "", 
     if name == "ELEVEN_LABS_API_KEY":
         eleven("/voices", value)
         return
+    if name == "OPENAI_API_KEY":   # the model list: a call that costs nothing
+        req = urllib.request.Request(OPENAI_URL + "/models", headers={"Authorization": f"Bearer {value}", "User-Agent": "ihki/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT):
+                return
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise KeyRefused("OpenAI דחה את המפתח.") from None
+            raise KeyRefused(f"לא ניתן לבדוק את המפתח מול OpenAI כרגע ({e.code}). נסו שוב.") from None
+        except OSError:
+            raise KeyRefused("אין חיבור ל-OpenAI כרגע. נסו שוב.") from None
     if name == "STATIONS_WEBHOOK_URL":   # not tried: a test call would open a lead in the scenario
         if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::\d+)?/\S*", value):
             raise KeyRefused("כתובת webhook מתחילה ב-https://, למשל https://hook.eu2.make.com/...")
