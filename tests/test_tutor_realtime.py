@@ -1,4 +1,5 @@
-"""יאללה נדבר as a live ChatGPT voice call (a trial, the switch tutor.openai_live; app/tutor_realtime.py): the page gets
+"""The game שיחה יומית chat gpt (the managers' only, a trial; app/tutor_realtime.py): the daily talk as a live ChatGPT
+voice call. The page gets
 a short-lived secret made with the server's OpenAI key for a session built from the conversation itself (its
 instructions as a voice call, the part's voice, a calm turn detection), connects to OpenAI, and sends each exchange
 back; the tutor writes the turn (Hebrew letters, translation, correction, summary) and what the call cost is counted."""
@@ -34,7 +35,6 @@ class FakeOpenAI:
 
 @pytest.fixture
 def openai(monkeypatch):
-    monkeypatch.setenv("FEATURE_PINS", "tutor.openai_live:admin=on")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     fake = FakeOpenAI()
     monkeypatch.setattr(tutor_realtime.urllib.request, "urlopen", fake)
@@ -49,9 +49,9 @@ USAGE = {"input_token_details": {"text_tokens": 3000, "audio_tokens": 600,
 def test_the_call_is_chatgpts_with_the_conversations_own_session_and_the_key_kept_here(openai):
     with client(TutorAuth(), FakeClient()) as c:
         info = c.get("/api/tutor", headers=bearer("teacher")).json()
-        assert info["live"] is True and info["live_engine"] == "openai"
+        assert info["chatgpt"] is True and info["chatgpt_key"] is True
         chat = start(c, scenario="l3").json()   # רובה: a woman's part
-        d = c.post("/api/tutor/live", json={"id": chat["id"]}, headers=bearer("teacher")).json()
+        d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
         assert d == {"engine": "openai", "client_secret": "ek_123", "calls_url": "https://api.openai.com/v1/realtime/calls",
                      "model": "gpt-realtime-2.1", "chat_id": chat["id"], "since": 0}
         ((url, auth, body),) = openai.seen
@@ -86,18 +86,23 @@ def test_the_cost_of_a_response_follows_the_prices_and_a_page_cannot_inflate_it(
     assert tutor_realtime.cost("junk") == 0.0
 
 
-def test_without_the_switch_or_the_key_there_is_no_chatgpt_call(monkeypatch, openai):
-    monkeypatch.delenv("OPENAI_API_KEY")
+def test_only_managers_have_it_and_without_the_key_it_says_what_is_missing(monkeypatch, openai):
     with client(TutorAuth(), FakeClient()) as c:
-        assert c.get("/api/tutor", headers=bearer("teacher")).json()["live_engine"] == "eleven"
+        assert c.get("/api/tutor", headers=bearer("dana")).json().get("chatgpt") is not True   # a student
         chat = start(c).json()
+        assert c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("dana")).status_code == 403
         assert c.post(f"/api/tutor/live/{chat['id']}/said", json={"said": "x", "reply": "y"},
-                      headers=bearer("teacher")).status_code == 403
+                      headers=bearer("dana")).status_code == 403
+        monkeypatch.delenv("OPENAI_API_KEY")
+        assert c.get("/api/tutor", headers=bearer("teacher")).json()["chatgpt_key"] is False
+        mine = start(c).json()
+        r = c.post("/api/tutor/live", json={"id": mine["id"], "engine": "openai"}, headers=bearer("teacher"))
+        assert r.status_code == 503 and "OPENAI_API_KEY" in r.json()["detail"] and not openai.seen
 
 
 def test_openai_refusing_says_why(monkeypatch, openai):
     openai.status = 401
     with client(TutorAuth(), FakeClient()) as c:
         chat = start(c).json()
-        r = c.post("/api/tutor/live", json={"id": chat["id"]}, headers=bearer("teacher"))
+        r = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher"))
         assert r.status_code == 503 and "OpenAI" in r.json()["detail"] and "Incorrect API key" in r.json()["detail"]

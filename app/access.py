@@ -69,7 +69,7 @@ OVERRIDE_FEATURES = {"practice": ("practice.use", "exercises.use"), "games": ("g
                      "games.camel": ("games.camel",), "games.letters": ("games.letters",), "path.all_lessons": ("exercises.use_all",),
                      "library.all_sections": (),   # every library section, instead of the classes' own
                      "tutor.eleven_stt": ("tutor.eleven_stt",), "tutor.eleven_agent": ("tutor.eleven_agent",),
-                     "tutor.openai_live": ("tutor.openai_live",), "tutor.all_scenarios": ("tutor.all_scenarios",), "tutor.morning": ("tutor.morning",),
+                     "tutor.all_scenarios": ("tutor.all_scenarios",), "tutor.morning": ("tutor.morning",),
                      "tutor.cost": ("tutor.cost",), "stations.recordings": ("stations.recordings",)}
 
 
@@ -99,10 +99,6 @@ FEATURES: dict[str, tuple[str, dict[str, bool], tuple[str, ...]]] = {
     # a trial: the conversation as a live voice call (an ElevenLabs agent; our tutor still writes every answer)
     "tutor.eleven_agent": ("יאללה נדבר: שיחה קולית חיה (ElevenLabs, ניסיון)", {"admin": False, "student": False},
                            ("tutor.eleven_agent",)),
-    # a trial: the conversation as a live voice call with ChatGPT (OpenAI's realtime model hears, thinks and speaks; our
-    # tutor writes the Hebrew letters, the corrections and the summary after each turn; tutor_realtime.py)
-    "tutor.openai_live": ("יאללה נדבר: שיחה קולית חיה (ChatGPT, ניסיון)", {"admin": False, "student": False},
-                          ("tutor.openai_live",)),
     # every יאללה נדבר scenario, not only those of the lessons begun (a class's own teacher has them all anyway)
     "tutor.all_scenarios": ("יאללה נדבר: כל התרחישים (גם של שיעורים שלא התחילו)", {"admin": True, "student": False},
                             ("tutor.all_scenarios",)),
@@ -133,7 +129,7 @@ def class_features(row: dict | None) -> list[str]:
 OVERRIDE_OF_FEATURE = {"games.yalla_nedaber": "tutor", "games.all": "games", "practice": "practice", "path": "path",
                        **{k: k for k in ("games.verb", "games.eitan", "games.falling", "games.bubble", "games.camel", "games.letters",
                                          "path.all_lessons", "library.all_sections", "tutor.eleven_stt",
-                                         "tutor.eleven_agent", "tutor.openai_live", "tutor.all_scenarios", "tutor.morning",
+                                         "tutor.eleven_agent", "tutor.all_scenarios", "tutor.morning",
                                          "tutor.cost", "stations.recordings")}}
 CREATE_FEATURE_ACCESS = (
     "create table public.feature_access (tier text not null check (tier in ('admin','teacher','student')), "

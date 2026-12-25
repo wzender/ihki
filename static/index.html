@@ -3677,6 +3677,11 @@ function drawNav(){   // the tabs, and the screen of videos when one is on show
       b.append(mark("","🌅","i"),mark("","השיחה היומית","b"),mark("","כל יום שיחה עם מורה שמכיר אותך: מה שקשה, תיקונים ומילים חדשות","small"));
       b.onclick=()=>{ dailyTalk=true; drawNav(); window.scrollTo(0,0); }; box.append(b);
     }
+    if(TUTOR_INFO&&TUTOR_INFO.available&&TUTOR_INFO.chatgpt){   // שיחה יומית chat gpt: the daily talk as a live ChatGPT call (the managers', a trial)
+      const b=mark("now","","button");
+      b.append(mark("","🤖","i"),mark("","שיחה יומית chat gpt","b"),mark("","השיחה היומית בשיחה קולית חיה וקולחת עם ChatGPT · ניסיון למנהלים","small"));
+      b.onclick=openChatGptTalk; box.append(b);
+    }
     const talk=can("tutor.use")&&TUTOR_INFO&&TUTOR_INFO.available&&TUTOR_INFO.cards!==false;   // יאללה נדבר: it opens the list of its scenarios
     if(talk){
       const b=mark("now","","button"), n=tutorScenarios().length;
@@ -4124,6 +4129,15 @@ async function drawMorningCard(page,lesson){
   page.querySelector(".morning-card")?.remove();
   const at=page.querySelector(".focus-actions,.tc-intro"); if(at) at.after(card); else page.prepend(card);
 }
+/* שיחה יומית chat gpt (the managers', a trial): today's daily talk, as a live voice call with ChatGPT from its first
+   word (tcOpenAiCall); the tutor writes each turn on screen as in the daily talk. */
+async function openChatGptTalk(){
+  if(!TUTOR_INFO.chatgpt_key){ alert("שיחה יומית chat gpt צריכה מפתח OpenAI: שומרים אותו בניהול ← ניטור ← \"מפתחות API ומודל\"."); return; }
+  const lesson=(ALL_CATS.find(c=>c.id===cat)||{}).lesson??(focusOn()?(homeLesson().l||{}).id:undefined);
+  let d; try{ const r=await api("/api/tutor/morning"+(lesson?"?lesson="+encodeURIComponent(lesson):"")); if(!r.ok) throw 0; d=await r.json(); }
+  catch{ alert("השיחה לא נפתחה. נסו שוב."); return; }
+  openTutorChat({id:"morning",lesson:d.lesson,title:"שיחה יומית chat gpt",desc:"",who:d.who,ar:d.ar,she:!!d.she,morning:d,chatgpt:true});
+}
 function lessonStarted(id){   // a sentence of the lesson has been said (a teacher has every lesson open)
   // every scenario: a manager, a class's own teacher, or an account given tutor.all_scenarios (its own exception)
   if(FREE||ME_TEACHES||can("tutor.all_scenarios")) return true;
@@ -4183,7 +4197,7 @@ function openTutorChat(s){
     auto.hidden=false; paint(); auto.onclick=()=>{ store.set("ihki.tutorAutoplay",!tcAutoplay()); if(!tcAutoplay()) tcStopVoice(); paint(); };
   }
   const call=root.querySelector(".tc-call");   // the live voice call (a trial, the switch tutor.eleven_agent)
-  if(TUTOR_INFO&&TUTOR_INFO.live){ call.hidden=false; call.onclick=tcCall; }
+  if(s.chatgpt||(TUTOR_INFO&&TUTOR_INFO.live)){ call.hidden=false; call.onclick=tcCall; }
   root.addEventListener("click",e=>{ if(!e.target.closest(".tc-w")) pop.hidden=true; });
   root.addEventListener("pointerdown",tcUnlock,true); root.addEventListener("click",tcUnlock,true);   // iPhone: the voice's player, allowed by a tap
   tc.log.addEventListener("scroll",()=>{ pop.hidden=true; });
@@ -4204,6 +4218,7 @@ function openTutorChat(s){
   if(!tc.speaks) tcNote("הדפדפן הזה לא מזהה דיבור. אפשר להקליד בערבית באותיות עבריות, או לפתוח את האפליקציה ב-Chrome.");
   tcUnlock();   // the tap that opened it lets the voice play (iPhone)
   if(s.morning) tcPlan(s.morning);
+  if(s.chatgpt){ tcAskGender(s); return; }   // the ChatGPT call starts once the conversation is open (tcStart)
   // the morning talk starts at once: a voice dialogue, the device hearing (the dialogue's ⌨ goes to the chat any time)
   if(s.morning&&TUTOR_INFO&&TUTOR_INFO.voice&&(SR||tcEleven())){ if(SR) tc.hears="browser"; tcDialogOn(); tcAskGender(s); return; }
   tcAskMode(()=>{ if(tc&&tc.root===root) tcAskGender(s); });
@@ -4403,7 +4418,8 @@ async function tcStart(gender){
     tcCount(0,d.turns); tcTutor(d.message); tcLock(false);
     // the conversation stays clean: the tip on words once on this device, never in the morning talk (its plan is above)
     if(!tc.s.morning&&!store.get("ihki.tcTipSeen",false)){ tcNote("לחצו על מילה כדי לראות מה היא אומרת · ✦ מסמן מילה שעוד לא למדתם"); store.set("ihki.tcTipSeen",true); }
-    if(tc.s.morning) morningCard={...tc.s.morning,done:true};
+    if(tc.s.morning&&!tc.s.chatgpt) morningCard={...tc.s.morning,done:true};
+    if(tc.s.chatgpt){ tcCall(); return; }
     tcTrialNote();
   }catch{ if(tc){ wait.remove(); tcNote("השרת לא זמין. נסו שוב.","bad"); } }
 }
@@ -4570,7 +4586,7 @@ async function tcCall(){
   const fail=msg=>{ if(tc!==t) return; tc.calling=false; tc.call=null; btn.classList.remove("on"); btn.textContent="📞";
     tc.live.hidden=true; tcNote(msg,"bad trial"); tcLock(false); };
   try{
-    const r=await api("/api/tutor/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:tc.id})});
+    const r=await api("/api/tutor/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:tc.id,...(tc.s.chatgpt?{engine:"openai"}:{})})});
     const d=await r.json().catch(()=>({})); if(tc!==t) return;
     if(!r.ok) return fail(d.detail||"השיחה החיה לא התחילה. נסו שוב.");
     if(d.engine==="openai"){ await tcOpenAiCall(d,t,btn); return; }
@@ -4592,7 +4608,7 @@ async function tcCall(){
     fail(/permission|notallowed/i.test(String(e&&(e.name||e.message)))?"אין גישה למיקרופון. אשרו גישה בהגדרות הדפדפן.":`השיחה החיה לא התחילה (${e&&e.message||e}).`);
   }
 }
-/* The ChatGPT call (the switch tutor.openai_live, tutor_realtime.py): WebRTC to OpenAI with the server's short-lived
+/* The ChatGPT call (the game שיחה יומית chat gpt, the managers' only; tutor_realtime.py): WebRTC to OpenAI with the server's short-lived
    secret. OpenAI hears, answers and speaks; after each answer the page sends both sides' words to the server
    (POST /api/tutor/live/{id}/said), whose tutor writes the turn (the Hebrew letters, the translation, a correction, the
    summary), fetched and shown as the other call's turns are. The words OpenAI heard or said are never shown: they are

@@ -3315,8 +3315,8 @@ const real=window.fetch, said=[]; let offer=null;
 window.fetch=(url,opts={})=>{ const u=String(url);
   if(u.includes("/api/tutor/start")) return Promise.resolve(new Response(JSON.stringify({id:"chat1",turns:10,left:null,
     message:{ar:"كيف حالك؟",tr:"כִּיף חַאלַכּ?",he:"מה שלומך?",words:[]}}),{status:200}));
-  if(u.endsWith("/api/tutor/live")) return Promise.resolve(new Response(JSON.stringify({engine:"openai",client_secret:"ek_1",
-    calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0}),{status:200}));
+  if(u.endsWith("/api/tutor/live")){ out.liveBody=JSON.parse(opts.body); return Promise.resolve(new Response(JSON.stringify({engine:"openai",client_secret:"ek_1",
+    calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0}),{status:200})); }
   if(u.startsWith("https://openai.test/")){ offer={auth:opts.headers.Authorization,type:opts.headers["Content-Type"],sdp:opts.body};
     return Promise.resolve(new Response("v=0 answer",{status:201})); }
   if(u.includes("/api/tutor/live/chat1/said")){ said.push(JSON.parse(opts.body)); return Promise.resolve(new Response('{"turn":1}',{status:200})); }
@@ -3330,11 +3330,12 @@ window.RTCPeerConnection=class{ constructor(){ this.connectionState="new"; }
   async setRemoteDescription(a){ this.remote=a; setTimeout(()=>channel.onopen&&channel.onopen(),0); } close(){ closed++; } };
 navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
 localStorage.setItem("ihki.tutorGender",JSON.stringify("m"));
-TUTOR_INFO={available:true,voice:false,stt:false,live:true,live_engine:"openai",turns:10,left:null,scenarios:[]};
-openTutorChat({id:"l2",lesson:"2",title:"היכרות",who:"ח'ליל",ar:"خليل",she:false});
-await until(()=>document.querySelector(".tc .tc-msg.in"),5000);
+TUTOR_INFO={available:true,voice:false,stt:false,live:false,chatgpt:true,chatgpt_key:true,morning:true,cards:true,turns:10,left:null,scenarios:[]};
+showView("games"); await sleep(300);
+out.tile=[...document.querySelectorAll("#vids .now b")].map(b=>b.textContent).includes("שיחה יומית chat gpt");
+openTutorChat({id:"morning",lesson:"2",title:"שיחה יומית chat gpt",who:"ראמי",ar:"رامي",she:false,chatgpt:true});
 const btn=document.querySelector(".tc .tc-call");
-btn.click(); await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);
+await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);   // the call starts by itself
 out.offer=offer; out.channel=channel.name; out.first=channel.sent[0];
 const ev=m=>channel.onmessage({data:JSON.stringify(m)});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"كيف حالك؟"}]}],usage:{a:1}}});   // the opening
@@ -3348,10 +3349,11 @@ btn.click(); await sleep(200); out.closed=closed; out.after=btn.textContent;
 """
 
 
-def test_the_chatgpt_call_connects_to_openai_and_the_tutor_writes_each_turn(site):
-    """ChatGPT hears and speaks (WebRTC with the server's short-lived secret); each exchange goes to the server, whose
+def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tutor_writes_each_turn(site):
+    """שיחה יומית chat gpt: ChatGPT hears and speaks (WebRTC with the server's short-lived secret); each exchange goes to the server, whose
     tutor writes the turn; the student sees it in Hebrew letters, never in Arabic script."""
     r = site("boss@x.com", TUTOR_CHATGPT_CALL)
+    assert r["tile"] and r["liveBody"] == {"id": "chat1", "engine": "openai"}
     assert r["offer"] == {"auth": "Bearer ek_1", "type": "application/sdp", "sdp": "v=0 offer"}
     assert r["channel"] == "oai-events" and r["first"] == {"type": "response.create"}
     assert r["said"] == [{"said": "", "reply": "", "usage": {"a": 1}, "model": "gpt-realtime-2.1"},

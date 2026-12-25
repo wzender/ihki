@@ -4132,8 +4132,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         missing = [name for name in ("ELEVEN_LABS_API_KEY", "ELEVEN_LABS_TUTOR_VOICE_ID", "ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID")
                    if not keys.get(name)]
         return {"available": True, "turns": MAX_TURNS, "voice": bool(key and male),
-                "stt": eleven_hears(user), "live": openai_calls(user) or (eleven_calls(user) and bool(key and male)),
-                "live_engine": "openai" if openai_calls(user) else "eleven", "voice_missing": missing,
+                "stt": eleven_hears(user), "live": eleven_calls(user) and bool(key and male), "voice_missing": missing,
+                "chatgpt": chatgpt_talks(user), "chatgpt_key": bool(keys.get("OPENAI_API_KEY")),
                 "daily_limit": limit,
                 "left": None if limit is None else max(0, limit - t.started(student, day, seed)),
                 "morning": has_permission(user, "tutor.morning") if app.state.auth else True,
@@ -4914,10 +4914,10 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         """Whether this account may talk to the tutor in a live voice call (tutor.eleven_agent, see tutor_agent.py)."""
         return eleven_switch(user, "tutor.eleven_agent")
 
-    def openai_calls(user: dict | None) -> bool:
-        """Whether this account talks to the tutor in a live ChatGPT voice call (tutor.openai_live, tutor_realtime.py):
-        the switch, and an OpenAI key to make the call with."""
-        return bool(app.state.keys.get("OPENAI_API_KEY")) and trial_switch(user, "tutor.openai_live")
+    def chatgpt_talks(user: dict | None) -> bool:
+        """Whether this account has the game שיחה יומית chat gpt (the daily talk as a live ChatGPT voice call,
+        tutor_realtime.py): the managers' (and the developers'), a trial."""
+        return app.state.auth is None or (user or {}).get("tier") == "admin" or has_permission(user, "*")
 
     # ---- the live call (a trial): an ElevenLabs agent hears and speaks; this server writes the answers ----
     agents = tutor_agent.AgentSetup()
@@ -4937,7 +4937,11 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         """A live call in the student's conversation {"id"}: the signed address for the page's ElevenLabs client, the
         voice of the part, the line the call opens with (the tutor's latest message) and the lesson's words to listen
         for. 403 when the trial is off for the account, 503 with the setting's name when one is missing."""
-        openai = openai_calls(user)
+        openai = body.get("engine") == "openai"   # שיחה יומית chat gpt
+        if openai and not chatgpt_talks(user):
+            raise HTTPException(403, "שיחה יומית chat gpt פתוחה למנהלים בלבד")
+        if openai and not app.state.keys.get("OPENAI_API_KEY"):
+            raise HTTPException(503, "חסר מפתח OpenAI (OPENAI_API_KEY): שומרים אותו בניהול ← ניטור ← \"מפתחות API ומודל\".")
         if not openai and not eleven_calls(user):
             raise HTTPException(403, "השיחה הקולית החיה כבויה לחשבון הזה")
         t = tutor_for(user)
@@ -4992,8 +4996,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         the voice model said in answer, "usage": its response.done usage}. The tutor writes the rest of the turn, which
         the page then fetches with the call's other turns (GET /api/tutor/live/{id}). {"turn": its number} or 409 once
         the conversation has ended."""
-        if not openai_calls(user):
-            raise HTTPException(403, "השיחה הקולית החיה כבויה לחשבון הזה")
+        if not chatgpt_talks(user):
+            raise HTTPException(403, "שיחה יומית chat gpt פתוחה למנהלים בלבד")
         t = tutor_for(user)
         chat = t.get(chat_id, user["id"] if user else None)
         if chat is None:

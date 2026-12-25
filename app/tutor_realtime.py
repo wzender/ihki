@@ -1,4 +1,4 @@
-"""יאללה נדבר as a live voice call with ChatGPT (a trial, behind the switch tutor.openai_live): OpenAI's realtime model
+"""The game שיחה יומית chat gpt (a trial, the managers' only): the daily talk as a live voice call with ChatGPT. OpenAI's realtime model
 hears the student, answers and speaks in one go, as ChatGPT's voice mode does, so the talk flows. Our tutor still
 writes the rest of each turn after it: the page sends what was said both ways (POST /api/tutor/live/{id}/said) and the
 tutor (Tutor.annotate) gives the Hebrew letters, the translation, a correction and, at the end, the summary, shown in
