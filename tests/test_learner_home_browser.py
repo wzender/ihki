@@ -3347,11 +3347,22 @@ await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);   
 out.offer=offer; out.channel=channel.name; out.first=channel.sent[0];
 const ev=m=>channel.onmessage({data:JSON.stringify(m)});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"كيف حالك؟"}]}],usage:{a:1}}});   // the opening
-ev({type:"conversation.item.input_audio_transcription.completed",transcript:"انا مبسوط"});
+ev({type:"input_audio_buffer.committed",item_id:"i1"});
+ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i1",transcript:"انا مبسوط"});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"تمام"}]}],usage:{b:2}}});
 await until(()=>document.querySelector(".tc .tc-msg.out .heard")?.textContent,5000);
+// a transcript that comes after the answer: the answer waits for it, and the next words are not mixed with it
+ev({type:"input_audio_buffer.committed",item_id:"i2"});
+ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"وانت؟"}]}],usage:{c:3}}});
+await sleep(100); out.waited=said.length;
+ev({type:"input_audio_buffer.committed",item_id:"i3"});
+ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i3",transcript:"في البيت"});
+ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i2",transcript:"منيح"});
+ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"حلو"}]}],usage:{d:4}}});
+await until(()=>said.length===4,5000);
+out.late=said.slice(2).map(s=>[s.said,s.reply]);
 
-out.said=said; out.heard=document.querySelector(".tc .tc-msg.out .heard").textContent;
+out.said=said.slice(0,2); out.heard=document.querySelector(".tc .tc-msg.out .heard").textContent;
 out.arabicShown=/[\\u0600-\\u06ff]/.test([...document.querySelectorAll(".tc .tc-msg")].map(m=>m.querySelector(".heard,.tr")?.textContent||"").join(" "));
 out.otherVoice=otherVoice; out.hearButtons=document.querySelectorAll(".tc .tc-hear").length;
 btn.click(); await sleep(200); out.closed=closed; out.after=btn.textContent;
@@ -3369,6 +3380,8 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
     assert r["said"] == [{"said": "", "reply": "", "usage": {"a": 1}, "model": "gpt-realtime-2.1"},
                          {"said": "انا مبسوط", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1"}]
     assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False
+    # each answer goes with the very words it answered, even when their transcript comes after it (it waits)
+    assert r["waited"] == 2 and r["late"] == [["منيح", "وانت؟"], ["في البيت", "حلو"]]
     assert r["closed"] == 1 and r["after"] == "📞"
 
 

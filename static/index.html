@@ -4638,17 +4638,22 @@ async function tcCall(){
    in Arabic script, and the student reads Arabic only in Hebrew letters. */
 async function tcOpenAiCall(d,t,btn){
   const pc=new RTCPeerConnection(), out=new Audio(); out.autoplay=true;
-  let mic=null, heard=null, waiting=null, timer=0, first=true;
+  let mic=null, first=true, lastItem=null, chain=Promise.resolve(), timer=0;
+  const heardOf={}, used=new Set(), queue=[];   // each answer waits for the transcript of the very words it answered
   const end=()=>{ clearTimeout(timer); try{ dc.close(); }catch{} try{ pc.close(); }catch{}
     if(mic) mic.getTracks().forEach(x=>x.stop()); out.srcObject=null; };
   const say=text=>{ if(tc===t&&tc.call) tc.live.textContent=text; };
   const listening="🔴 בשיחה · דברו בערבית";
-  const send=()=>{   // the answer just said, with the student's words it answered (none for the opening line)
-    clearTimeout(timer); if(!waiting) return; const w=waiting; waiting=null;
-    const said=w.opening?"":(heard||""); heard=null;
-    api(`/api/tutor/live/${encodeURIComponent(d.chat_id)}/said`,{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({said,reply:w.opening?"":w.reply,usage:w.usage,model:d.model})})
-      .then(()=>{ if(tc===t) tcCallPull(); }).catch(()=>{});
+  const post=(said,w)=>{ chain=chain.then(()=>api(`/api/tutor/live/${encodeURIComponent(d.chat_id)}/said`,{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({said,reply:w.opening?"":w.reply,usage:w.usage,model:d.model})}))
+    .then(()=>{ if(tc===t) tcCallPull(); }).catch(()=>{}); };   // in order: the turns stay as they were said
+  const pump=(late=false)=>{   // the answers whose student's words are known go, in order; a lost transcript waits 20 s at most
+    clearTimeout(timer);
+    while(queue.length){
+      const w=queue[0], known=!w.item||w.item in heardOf;
+      if(!known&&!late){ timer=setTimeout(()=>pump(true),20000); return; }
+      queue.shift(); late=false; post(w.item?(heardOf[w.item]||""):"",w);
+    }
   };
   pc.ontrack=e=>{ out.srcObject=e.streams[0]; };
   const dc=pc.createDataChannel("oai-events");
@@ -4657,13 +4662,15 @@ async function tcOpenAiCall(d,t,btn){
     let m; try{ m=JSON.parse(e.data); }catch{ return; }
     if(tc!==t) return;
     if(m.type==="input_audio_buffer.speech_started") say("🎙️ שומעים אתכם…");
+    else if(m.type==="input_audio_buffer.committed") lastItem=m.item_id||lastItem;   // the student's words, before ChatGPT answers them
     else if(m.type==="output_audio_buffer.started") say(`${tc.s.who} ${tc.s.she?"מדברת":"מדבר"}…`);
     else if(m.type==="output_audio_buffer.stopped") say(listening);
-    else if(m.type==="conversation.item.input_audio_transcription.completed"){ heard=m.transcript||""; send(); }
+    else if(m.type==="conversation.item.input_audio_transcription.completed"||m.type==="conversation.item.input_audio_transcription.failed"){
+      heardOf[m.item_id||lastItem||"?"]=m.transcript||""; pump(); }
     else if(m.type==="response.done"){
       const r=m.response||{}, reply=(r.output||[]).flatMap(o=>o.content||[]).map(c=>c.transcript||c.text||"").join(" ").trim();
-      waiting={reply,usage:r.usage,opening:first}; first=false;
-      if(waiting.opening||heard!==null) send(); else timer=setTimeout(send,4000);   // the transcript is on its way
+      const item=first||!lastItem||used.has(lastItem)?null:lastItem; if(item) used.add(item);
+      queue.push({reply,usage:r.usage,opening:first,item}); first=false; pump();
     }
     else if(m.type==="error"&&m.error) tcNote(`השיחה החיה: ${m.error.message||m.error.code||"שגיאה"}`,"bad trial");
   };
