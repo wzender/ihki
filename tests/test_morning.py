@@ -210,3 +210,10 @@ def test_the_daily_talk_is_always_with_rami_whatever_the_lesson():
         p = morning.plan([], [], lesson)
         assert (p["who"], p["ar"], p["she"]) == ("ראמי", "رامي", False)
         assert morning.scenario(p)["who"] == "ראמי" and morning.shown(p)["who"] == "ראמי"
+
+
+def test_the_example_talk_is_in_the_partners_own_name():
+    p = morning.plan([], [])
+    assert "\nرامي: مرحبا!" in morning.scenario(p)["extra"]
+    rafiq = morning.scenario({**p, "who": morning.RAFIQ, "ar": morning.RAFIQ_AR})["extra"]
+    assert "\nرفيق: مرحبا!" in rafiq and "رامي:" not in rafiq

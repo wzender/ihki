@@ -171,15 +171,15 @@ WEAVE IN TODAY'S PRACTICE, inside the situations (never as a list, never as a qu
 {lines(p["new"])}
 
 AN EXAMPLE OF THE STYLE (for a student who has learnt only the first lesson; use your student's own lessons' words):
-رامي: مرحبا! وين الأكل اليوم؟
+{p["ar"]}: مرحبا! وين الأكل اليوم؟
 الطالب: في البيت.
-رامي: في البيت! مين في البيت اليوم؟
+{p["ar"]}: في البيت! مين في البيت اليوم؟
 الطالب: اخوي والكلب.
-رامي: حلو! مين اكل الأكل؟
+{p["ar"]}: حلو! مين اكل الأكل؟
 الطالب: الكلب الكبير اكله.
-رامي: الكلب الكبير! وين الكلب؟
+{p["ar"]}: الكلب الكبير! وين الكلب؟
 الطالب: في الحارة مع صاحبي.
-رامي: شاطر! شكرًا كتير، تشرّفنا!
+{p["ar"]}: شاطر! شكرًا كتير، تشرّفنا!
 
 KEEP THE FLOW, BE LIGHT: what matters is that they keep speaking what they learnt. Correct only what changes or hides
 the meaning; any slip whose meaning is clear (a near form of the word, a vowel, a missing small word) is let go: answer
