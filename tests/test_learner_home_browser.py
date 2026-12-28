@@ -3322,7 +3322,7 @@ const real=window.fetch, said=[]; let offer=null;
 window.fetch=(url,opts={})=>{ const u=String(url);
   if(u.includes("/api/tutor/start")){ out.startBody=JSON.parse(opts.body); return Promise.resolve(new Response(JSON.stringify({id:"chat1",turns:10,left:null,message:null}),{status:200})); }
   if(u.endsWith("/api/tutor/live")){ out.liveBody=JSON.parse(opts.body); return Promise.resolve(new Response(JSON.stringify({engine:"openai",client_secret:"ek_1",
-    calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0}),{status:200})); }
+    calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0,turns:4,turn:0}),{status:200})); }
   if(u.startsWith("https://openai.test/")){ offer={auth:opts.headers.Authorization,type:opts.headers["Content-Type"],sdp:opts.body};
     return Promise.resolve(new Response("v=0 answer",{status:201})); }
   if(u.includes("/api/tutor/live/chat1/said")){ said.push(JSON.parse(opts.body)); return Promise.resolve(new Response('{"turn":1}',{status:200})); }
@@ -3365,11 +3365,21 @@ ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i2",tr
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"حلو"}]}],usage:{d:4}}});
 await until(()=>said.length===4,5000);
 out.late=said.slice(2).map(s=>[s.said,s.reply]);
+// the call's own row: the bars and who speaks; nothing is typed in a voice call
+const box=document.querySelector(".tc .tc-rt"); out.row=!!box&&!!box.querySelector(".tc-orb-bars")&&document.querySelector(".tc .tc-type").hidden;
+ev({type:"input_audio_buffer.speech_started"}); out.listen=box.dataset.state;
+ev({type:"input_audio_buffer.committed",item_id:"i4"}); out.think=box.dataset.state;
+ev({type:"output_audio_buffer.started"}); out.speak=[box.dataset.state,box.querySelector(".tc-dialog-state").textContent];
+// the fourth sentence is the call's last (turns: 4): once the goodbye is said, the call ends by itself
+ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i4",transcript:"مع السلامة"});
+ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"مع السلامة!"}]}],usage:{e:5}}});
+out.stillOn=btn.textContent; ev({type:"output_audio_buffer.stopped"});
+await until(()=>btn.textContent==="📞",5000); out.endedByItself=closed; out.rowGone=!document.querySelector(".tc .tc-rt")&&!document.querySelector(".tc .tc-type").hidden;
 
 out.said=said.slice(0,2); out.heard=document.querySelector(".tc .tc-msg.out .heard").textContent;
 out.arabicShown=/[\\u0600-\\u06ff]/.test([...document.querySelectorAll(".tc .tc-msg")].map(m=>m.querySelector(".heard,.tr")?.textContent||"").join(" "));
 out.otherVoice=otherVoice; out.hearButtons=document.querySelectorAll(".tc .tc-hear").length;
-btn.click(); await sleep(200); out.closed=closed; out.after=btn.textContent;
+out.closed=closed; out.after=btn.textContent;
 """
 
 
@@ -3388,6 +3398,8 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
     assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False
     # each answer goes with the very words it answered, even when their transcript comes after it (it waits)
     assert r["waited"] == 2 and r["late"] == [["منيح", "وانت؟"], ["في البيت", "حلو"]]
+    assert r["row"] and r["listen"] == "listen" and r["think"] == "think" and r["speak"] == ["speak", "רפיק מדבר…"]
+    assert r["stillOn"] == "📵" and r["endedByItself"] == 1 and r["rowGone"]   # after its last sentence's goodbye
     assert r["closed"] == 1 and r["after"] == "📞"
 
 

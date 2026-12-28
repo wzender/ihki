@@ -54,12 +54,16 @@ def test_the_call_is_chatgpts_with_the_conversations_own_session_and_the_key_kep
         chat = start(c, scenario="l3").json()   # רובה: a woman's part
         d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
         assert d == {"engine": "openai", "client_secret": "ek_123", "calls_url": "https://api.openai.com/v1/realtime/calls",
-                     "model": "gpt-realtime-2.1", "chat_id": chat["id"], "since": 0}
+                     "model": "gpt-realtime-2.1", "chat_id": chat["id"], "since": 0, "turns": d["turns"], "turn": 0}
+        assert d["turns"] >= 1
         ((url, auth, body),) = openai.seen
         s = body["session"]
         assert url.endswith("/realtime/client_secrets") and auth == "Bearer sk-test" and "sk-test" not in json.dumps(d)
         assert s["audio"]["output"]["voice"] == "marin" and s["audio"]["input"]["turn_detection"]["eagerness"] == "low"
         assert s["audio"]["input"]["transcription"]["language"] == "ar"
+        # the recognizer is told what is being said, in words, with a few of the lesson's (not a bare list of words)
+        assert s["audio"]["input"]["transcription"]["prompt"].startswith("حوار قصير بالعامية الفلسطينية")
+        assert s["audio"]["input"]["transcription"]["prompt"].count("،") <= 11
         assert "LIVE VOICE CALL" in s["instructions"] and chat["message"]["ar"] in s["instructions"].split("exactly this")[-1]
         assert "never ask them to repeat" in s["instructions"]
 
@@ -142,3 +146,15 @@ def test_chatgpt_opens_rafiqs_call_itself_and_the_tutor_only_writes_it_for_the_s
         # the daily talk with Rami still opens with the tutor's message
         rami = c.post("/api/tutor/start", json={"scenario": "morning", "gender": "m"}, headers=bearer("teacher")).json()
         assert rami["message"]["tr"]
+
+
+def test_an_answer_to_words_the_machine_did_not_write_down_is_a_turn_too_so_the_call_ends(openai):
+    with client(TutorAuth(), FakeClient()) as c:
+        chat = start(c).json()
+        r = c.post(f"/api/tutor/live/{chat['id']}/said", json={"said": "", "reply": "كيف حالك؟", "usage": USAGE},
+                   headers=bearer("teacher"))
+        assert r.json() == {"turn": 1}
+        live = c.app.state.tutor.get_any(chat["id"])
+        assert "did not write down the student's words" in json.dumps(live.messages[-2], ensure_ascii=False)
+        gone = c.post("/api/tutor/live/no-such-chat/said", json={"said": "x", "reply": "y"}, headers=bearer("teacher"))
+        assert gone.status_code == 410   # the page then ends the call

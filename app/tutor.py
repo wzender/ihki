@@ -432,6 +432,7 @@ REPLY_SCHEMA = {
     "required": ["heard_tr", "words", "he", "fix_ar", "fix_tr", "fix_note", "summary"],
     "additionalProperties": False,
 }
+UNHEARD = "…"   # a sentence of a voice call whose words the machine did not write down
 OPEN = "(The student has opened the chat. Start the conversation: greet them and begin the scenario.)"
 
 
@@ -870,6 +871,9 @@ class Tutor:
                 "of this machine transcript), and its translation. The voice partner has already judged the "
                 "student's sentence, and its judgement stands: if its message gave a right sentence (\"بنقول ...\"), "
                 "fill fix_* with exactly that sentence; if it did not correct them, leave fix_* empty.")
+        if not text:
+            text = UNHEARD
+            note += (" The machine did not write down the student's words this time: leave heard_tr and fix_* empty.")
         if last:
             note += " This is the student's last sentence: write the summary."
         return self._finish(chat, text, self._answer(chat, last_turn(self.model, chat.messages + [

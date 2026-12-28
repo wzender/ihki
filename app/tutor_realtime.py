@@ -59,7 +59,9 @@ warmly in one sentence, and ask nothing more.
 
 def session(system: str, opening: str, turns: int, done: int, she: bool, keywords: list[str]) -> dict:
     """The realtime session the client secret is made for."""
-    prompt = " ".join(keywords[:60])
+    # what is being said, in words (a bare list of words makes the recognizer write one of them for unclear speech)
+    prompt = "حوار قصير بالعامية الفلسطينية بين طالب مبتدئ ومعلّمه." + \
+        (" كلمات من الدرس: " + "، ".join(keywords[:12]) + "." if keywords else "")
     return {"type": "realtime", "model": model(), "instructions": voice_call(system, opening, turns, done),
             "output_modalities": ["audio"],
             "audio": {"input": {"transcription": {"model": TRANSCRIBE_MODEL, "language": "ar",

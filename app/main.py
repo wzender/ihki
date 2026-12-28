@@ -4966,7 +4966,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 log.warning("ChatGPT live call not started: %s", e)
                 raise HTTPException(503, f"השיחה החיה לא התחילה: OpenAI ענה {e.status or ''} ({e})".replace("  ", " "))
             return {"engine": "openai", "client_secret": secret["value"], "calls_url": tutor_realtime.CALLS_URL,
-                    "model": body_["model"], "chat_id": chat.id, "since": len(chat.live)}
+                    "model": body_["model"], "chat_id": chat.id, "since": len(chat.live),
+                    "turns": tutor_turns_of(chat), "turn": chat.turns}
         key, voice = tutor_voice(bool(sc.get("she")))
         if not voice:
             raise HTTPException(503, "השיחה החיה צריכה קול: לא נבחר קול ליאללה נדבר (ELEVEN_LABS_TUTOR_VOICE_ID).")
@@ -5022,9 +5023,9 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                         record_failure(app.state.auth, "model")
                         chat.live.append({"error": str(e), "said": ""})
                     return chat.turns
-                if not said or not reply:   # nothing heard, or nothing said: only its cost counts
+                if not reply or opening:   # nothing said in answer: only its cost counts
                     return chat.turns
-                try:
+                try:   # an answer to words the machine did not write down is a turn too: the call must end
                     chat.live.append(t.annotate(chat, said, reply))
                 except TutorUnavailable as e:
                     record_failure(app.state.auth, "model")
