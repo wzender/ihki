@@ -98,6 +98,7 @@ def memory(chats: list[dict]) -> dict:
 
 
 WHO, WHO_AR = "ראמי", "رامي"   # the daily talk's partner, every day and every lesson
+RAFIQ, RAFIQ_AR = "רפיק", "رفيق"   # the partner of שיחה יומית עם רפיק, the daily talk as a live ChatGPT call
 
 
 def plan(attempts: list[dict], chats: list[dict], lesson: str | None = None) -> dict:

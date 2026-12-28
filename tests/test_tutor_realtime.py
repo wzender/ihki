@@ -1,4 +1,4 @@
-"""The game שיחה יומית chat gpt (the managers' only, a trial; app/tutor_realtime.py): the daily talk as a live ChatGPT
+"""The game שיחה יומית עם רפיק (the managers' only, a trial; app/tutor_realtime.py): the daily talk as a live ChatGPT
 voice call. The page gets
 a short-lived secret made with the server's OpenAI key for a session built from the conversation itself (its
 instructions as a voice call, the part's voice, a calm turn detection), connects to OpenAI, and sends each exchange
@@ -10,6 +10,7 @@ import pytest
 
 from app import tutor_realtime
 from test_tutor import FakeClient, TutorAuth, answer, bearer, client, start
+from test_morning import MorningAuth
 
 
 class Answer(io.BytesIO):
@@ -106,3 +107,14 @@ def test_openai_refusing_says_why(monkeypatch, openai):
         chat = start(c).json()
         r = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher"))
         assert r.status_code == 503 and "OpenAI" in r.json()["detail"] and "Incorrect API key" in r.json()["detail"]
+
+
+def test_the_chatgpt_daily_talk_is_with_rafiq_and_the_daily_talk_stays_ramis(openai):
+    with client(MorningAuth(), FakeClient()) as c:
+        def opened(**extra):
+            r = c.post("/api/tutor/start", json={"scenario": "morning", "gender": "m", **extra}, headers=bearer("teacher"))
+            assert r.status_code == 200, r.text
+            return c.app.state.tutor.get_any(r.json()["id"])
+        rafiq, rami = opened(partner="rafiq"), opened()
+        assert "رفيق" in rafiq.system and "رامي" not in rafiq.system.split("YOUR ROLE NOW")[-1]
+        assert "رامي" in rami.system.split("YOUR ROLE NOW")[-1]

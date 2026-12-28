@@ -3330,10 +3330,11 @@ window.RTCPeerConnection=class{ constructor(){ this.connectionState="new"; }
   async setRemoteDescription(a){ this.remote=a; setTimeout(()=>channel.onopen&&channel.onopen(),0); } close(){ closed++; } };
 navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
 localStorage.setItem("ihki.tutorGender",JSON.stringify("m"));
-TUTOR_INFO={available:true,voice:false,stt:false,live:false,chatgpt:true,chatgpt_key:true,morning:true,cards:true,turns:10,left:null,scenarios:[]};
+TUTOR_INFO={available:true,voice:true,stt:false,live:false,chatgpt:true,chatgpt_key:true,morning:true,cards:true,turns:10,left:null,scenarios:[]};
 showView("games"); await sleep(300);
-out.tile=[...document.querySelectorAll("#vids .now b")].map(b=>b.textContent).includes("שיחה יומית chat gpt");
-openTutorChat({id:"morning",lesson:"2",title:"שיחה יומית chat gpt",who:"ראמי",ar:"رامي",she:false,chatgpt:true});
+out.tile=[...document.querySelectorAll("#vids .now b")].map(b=>b.textContent).includes("שיחה יומית עם רפיק");
+let otherVoice=0; window.tcSay=()=>{ otherVoice++; return Promise.resolve(); };
+openTutorChat({id:"morning",lesson:"2",title:"שיחה יומית עם רפיק",who:"רפיק",ar:"رفيق",she:false,chatgpt:true});
 const btn=document.querySelector(".tc .tc-call");
 await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);   // the call starts by itself
 out.offer=offer; out.channel=channel.name; out.first=channel.sent[0];
@@ -3345,15 +3346,17 @@ await until(()=>document.querySelector(".tc .tc-msg.out .heard")?.textContent,50
 
 out.said=said; out.heard=document.querySelector(".tc .tc-msg.out .heard").textContent;
 out.arabicShown=/[\\u0600-\\u06ff]/.test([...document.querySelectorAll(".tc .tc-msg")].map(m=>m.querySelector(".heard,.tr")?.textContent||"").join(" "));
+out.otherVoice=otherVoice; out.hearButtons=document.querySelectorAll(".tc .tc-hear").length;
 btn.click(); await sleep(200); out.closed=closed; out.after=btn.textContent;
 """
 
 
 def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tutor_writes_each_turn(site):
-    """שיחה יומית chat gpt: ChatGPT hears and speaks (WebRTC with the server's short-lived secret); each exchange goes to the server, whose
+    """שיחה יומית עם רפיק: ChatGPT hears and speaks (WebRTC with the server's short-lived secret); each exchange goes to the server, whose
     tutor writes the turn; the student sees it in Hebrew letters, never in Arabic script."""
     r = site("boss@x.com", TUTOR_CHATGPT_CALL)
     assert r["tile"] and r["liveBody"] == {"id": "chat1", "engine": "openai"}
+    assert r["otherVoice"] == 0 and r["hearButtons"] == 0   # ChatGPT's is the only voice: the opening is not said twice
     assert r["offer"] == {"auth": "Bearer ek_1", "type": "application/sdp", "sdp": "v=0 offer"}
     assert r["channel"] == "oai-events" and r["first"] == {"type": "response.create"}
     assert r["said"] == [{"said": "", "reply": "", "usage": {"a": 1}, "model": "gpt-realtime-2.1"},

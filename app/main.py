@@ -4181,7 +4181,10 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         if scenario == morning.ID:   # the daily talk: the day's plan, made for this student
             if app.state.auth and not has_permission(user, "tutor.morning"):
                 raise HTTPException(403, refused("tutor.morning"))
-            sc = morning.scenario(morning_plan(user, body.get("lesson") or None)[0])
+            p = morning_plan(user, body.get("lesson") or None)[0]
+            if body.get("partner") == "rafiq" and chatgpt_talks(user):   # שיחה יומית עם רפיק: the same plan, with Rafiq
+                p = {**p, "who": morning.RAFIQ, "ar": morning.RAFIQ_AR, "she": False}
+            sc = morning.scenario(p)
         student, day, limit, seed = tutor_day(user)
         try:
             chat, opening = t.start(scenario, gender, user["id"] if user else None,
@@ -4915,7 +4918,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         return eleven_switch(user, "tutor.eleven_agent")
 
     def chatgpt_talks(user: dict | None) -> bool:
-        """Whether this account has the game שיחה יומית chat gpt (the daily talk as a live ChatGPT voice call,
+        """Whether this account has the game שיחה יומית עם רפיק (the daily talk as a live ChatGPT voice call,
         tutor_realtime.py): the managers' (and the developers'), a trial."""
         return app.state.auth is None or (user or {}).get("tier") == "admin" or has_permission(user, "*")
 
@@ -4937,9 +4940,9 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         """A live call in the student's conversation {"id"}: the signed address for the page's ElevenLabs client, the
         voice of the part, the line the call opens with (the tutor's latest message) and the lesson's words to listen
         for. 403 when the trial is off for the account, 503 with the setting's name when one is missing."""
-        openai = body.get("engine") == "openai"   # שיחה יומית chat gpt
+        openai = body.get("engine") == "openai"   # שיחה יומית עם רפיק
         if openai and not chatgpt_talks(user):
-            raise HTTPException(403, "שיחה יומית chat gpt פתוחה למנהלים בלבד")
+            raise HTTPException(403, "שיחה יומית עם רפיק פתוחה למנהלים בלבד")
         if openai and not app.state.keys.get("OPENAI_API_KEY"):
             raise HTTPException(503, "חסר מפתח OpenAI (OPENAI_API_KEY): שומרים אותו בניהול ← ניטור ← \"מפתחות API ומודל\".")
         if not openai and not eleven_calls(user):
@@ -4997,7 +5000,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         the page then fetches with the call's other turns (GET /api/tutor/live/{id}). {"turn": its number} or 409 once
         the conversation has ended."""
         if not chatgpt_talks(user):
-            raise HTTPException(403, "שיחה יומית chat gpt פתוחה למנהלים בלבד")
+            raise HTTPException(403, "שיחה יומית עם רפיק פתוחה למנהלים בלבד")
         t = tutor_for(user)
         chat = t.get(chat_id, user["id"] if user else None)
         if chat is None:
