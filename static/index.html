@@ -4687,6 +4687,8 @@ async function tcOpenAiCall(d,t,btn){
   if(tc!==t||!tc.calling){ end(); return; }
   pc.onconnectionstatechange=()=>{ if(["failed","closed","disconnected"].includes(pc.connectionState)&&tc===t&&tc.call) tcCallEnded(); };
   tc.since=d.since; tc.rtModel=d.model; tc.call={endSession:end}; tc.calling=false;
+  const opened=tc.log.querySelector(".tc-msg.in .tc-engine");   // the opening was shown before the call knew its model
+  if(opened&&d.model) tcEngine(opened.closest(".tc-msg"),opened.dataset.base.replace("🔊 ChatGPT ·",`🔊 ChatGPT (${d.model}) ·`));
   btn.textContent="📵"; btn.setAttribute("aria-label","ניתוק השיחה הקולית"); tc.live.textContent=listening;
 }
 function tcHangUp(){ if(!tc) return; tc.calling=false; const c=tc.call; tc.call=null; if(c) try{ c.endSession(); }catch{} tcCallEnded(); }

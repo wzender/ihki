@@ -3345,6 +3345,7 @@ openTutorChat({id:"morning",lesson:"2",title:"שיחה יומית עם רפיק"
 const btn=document.querySelector(".tc .tc-call");
 await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);   // the call starts by itself
 out.offer=offer; out.channel=channel.name; out.first=channel.sent[0];
+out.openingEngine=document.querySelector(".tc .tc-msg.in .tc-engine")?.textContent;
 const ev=m=>channel.onmessage({data:JSON.stringify(m)});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"كيف حالك؟"}]}],usage:{a:1}}});   // the opening
 ev({type:"input_audio_buffer.committed",item_id:"i1"});
@@ -3377,6 +3378,7 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
     assert r["otherVoice"] == 0 and r["hearButtons"] == 0   # ChatGPT's is the only voice: the opening is not said twice
     assert r["offer"] == {"auth": "Bearer ek_1", "type": "application/sdp", "sdp": "v=0 offer"}
     assert r["channel"] == "oai-events" and r["first"] == {"type": "response.create"}
+    assert r["openingEngine"] == "🔊 ChatGPT (gpt-realtime-2.1) · ✍️ תעתיק ותרגום: המודל של השרת"   # a manager's engine line
     assert r["said"] == [{"said": "", "reply": "", "usage": {"a": 1}, "model": "gpt-realtime-2.1"},
                          {"said": "انا مبسوط", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1"}]
     assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False

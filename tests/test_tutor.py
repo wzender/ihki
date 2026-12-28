@@ -771,3 +771,12 @@ def test_how_the_dialect_is_spoken_or_spelled_is_never_a_mistake():
     prompt = system_prompt(SCENARIOS[0], "m")
     assert "You read a speech recognition, not their writing" in prompt and "ق said as a glottal stop" in prompt
     assert "do not make a sentence up for" in prompt
+
+
+def test_the_tutors_own_arabic_must_be_a_natives_sentence_from_the_first_message():
+    """A broken opening (انت مين فتح الباب؟, two questions glued together) is ruled out as a principle, for every
+    character and lesson."""
+    from app.tutor import system_prompt
+    p = system_prompt(BY_ID[next(iter(BY_ID))], "m")
+    assert "YOUR OWN ARABIC IS ALWAYS RIGHT, from the very first message" in p
+    assert "never the two glued together" in p
