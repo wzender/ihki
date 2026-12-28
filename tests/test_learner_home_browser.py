@@ -3141,6 +3141,9 @@ out.manager=tc.log.querySelector(".tc-cost").textContent;
 tcCostUpdate(tc,{model:"claude-haiku-5-5",input_tokens:150000,output_tokens:3000,model_cost:0.0165,
                  tts_chars:500,stt_seconds:35.2,eleven_cost:0.0539,cost:0.0704});
 out.updated=tc.log.querySelector(".tc-cost").textContent;
+tcCostUpdate(tc,{model:"claude-haiku-5-5",input_tokens:150000,output_tokens:3000,model_cost:0.0165,tts_chars:0,stt_seconds:0,
+                 eleven_cost:0,eleven_tts_cost:0,eleven_stt_cost:0,realtime_cost:0.31,cost:0.3265});
+out.split=tc.log.querySelector(".tc-cost").textContent.split("\\n");
 tc={id:"chat-2",log:document.createElement("div"),s:{}}; document.body.append(tc.log);
 tcEnd("כל הכבוד"); out.student=!!tc.log.querySelector(".tc-cost");
 """
@@ -3148,8 +3151,12 @@ tcEnd("כל הכבוד"); out.student=!!tc.log.querySelector(".tc-cost");
 
 def test_the_conversations_end_shows_a_manager_its_estimated_cost(site):
     r = site("dana@x.com", TUTOR_END_COST)
-    assert r["manager"] == ("עלות משוערת: $0.062 · claude-haiku-5-5: $0.017 (153,000 טוקנים) · "
-                            "ElevenLabs: $0.046 (420 תווי קול, 35 שניות זיהוי)")
+    assert r["manager"].split("\n") == ["עלות משוערת: $0.062", "✍️ claude-haiku-5-5 (Anthropic): $0.017 · 153,000 טוקנים",
+                                        "🔊 ElevenLabs: $0.046 (420 תווי קול, 35 שניות זיהוי)",
+                                        "🌐 זיהוי הדפדפן וקול המכשיר: חינם"]
+    # engine by engine: the ChatGPT call's own line; ElevenLabs only where it was used
+    assert r["split"] == ["עלות משוערת: $0.327", "✍️ claude-haiku-5-5 (Anthropic): $0.017 · 153,000 טוקנים",
+                          "🤖 ChatGPT (קול חי, OpenAI): $0.310", "🌐 זיהוי הדפדפן וקול המכשיר: חינם"]
     assert r["updated"].startswith("עלות משוערת: $0.070") and "500 תווי קול" in r["updated"]   # the goodbye's voice too
     assert r["student"] is False   # without the usage (the server gives it to managers only): no line
 
@@ -3363,3 +3370,35 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
                          {"said": "انا مبسوط", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1"}]
     assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False
     assert r["closed"] == 1 and r["after"] == "📞"
+
+
+TUTOR_ENGINES = """
+await sleep(800);
+const real=window.fetch;
+window.fetch=(url,opts={})=>{ const u=String(url);
+  if(u.includes("/api/tutor/start")) return Promise.resolve(new Response(JSON.stringify({id:"chat1",turns:10,left:null,model:"claude-haiku-5-5",
+    message:{ar:"كيف حالك؟",tr:"כִּיף חַאלַכּ?",he:"מה שלומך?",words:[]}}),{status:200}));
+  if(u.includes("/api/tutor/turn")) return Promise.resolve(new Response(JSON.stringify({heard:"מְנִיח",fix:null,model:"claude-sonnet-5-5",
+    reply:{ar:"تمام",tr:"תַמַאם",he:"מצוין",words:[]},summary:null,turn:1,turns:10,done:false}),{status:200}));
+  return real(url,opts); };
+localStorage.setItem("ihki.tutorGender",JSON.stringify("m")); localStorage.setItem("ihki.tcMode",JSON.stringify("chat"));
+TUTOR_INFO={available:true,voice:false,stt:false,live:false,turns:10,left:null,scenarios:[]};
+openTutorChat({id:"l2",lesson:"2",title:"היכרות",who:"ח'ליל",ar:"خليل",she:false});
+await until(()=>document.querySelector(".tc .tc-msg.in"),5000);
+out.opening=document.querySelector(".tc .tc-msg.in .tc-engine")?.textContent;
+tc.input.value="מְנִיח"; tc.sync(); tcSend("منيح");
+await until(()=>document.querySelectorAll(".tc .tc-msg.in").length===2,5000);
+out.student=document.querySelector(".tc .tc-msg.out .tc-engine")?.textContent;
+out.reply=[...document.querySelectorAll(".tc .tc-msg.in")].at(-1).querySelector(".tc-engine")?.textContent;
+tcEngineVoice([...document.querySelectorAll(".tc .tc-msg.in")].at(-1),"ElevenLabs (eleven_v4_turbo)");
+out.voiced=[...document.querySelectorAll(".tc .tc-msg.in")].at(-1).querySelector(".tc-engine")?.textContent??null;
+"""
+
+
+def test_a_manager_sees_which_engine_wrote_voiced_and_heard_each_message(site):
+    r = site("boss@x.com", TUTOR_ENGINES)
+    assert r["opening"] == "✍️ claude-haiku-5-5" and r["reply"] == "✍️ claude-sonnet-5-5"
+    assert r["student"] == "🎙️ זיהוי: הוקלד"
+    assert r["voiced"] == "✍️ claude-sonnet-5-5 · 🔊 ElevenLabs (eleven_v4_turbo)"
+    student = site("dana@x.com", TUTOR_ENGINES)   # a student: the conversation stays clean
+    assert "error" not in student and not any(student.get(k) for k in ("opening", "student", "reply", "voiced"))

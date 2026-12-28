@@ -536,7 +536,8 @@ def usage_of(chat) -> dict:
     eleven = round(chat.tts_cost + eleven_stt_cost(chat.stt_seconds), 6)
     return {"model": chat.model, "input_tokens": chat.input_tokens, "output_tokens": chat.output_tokens,
             "model_cost": claude, "tts_chars": chat.tts_chars, "stt_seconds": round(chat.stt_seconds, 1),
-            "eleven_cost": eleven, **({"realtime_cost": round(chat.rt_cost, 6)} if chat.rt_cost else {}),
+            "eleven_cost": eleven, "eleven_tts_cost": round(chat.tts_cost, 6),
+            "eleven_stt_cost": round(eleven_stt_cost(chat.stt_seconds), 6), **({"realtime_cost": round(chat.rt_cost, 6)} if chat.rt_cost else {}),
             "cost": None if claude is None else claude + eleven + chat.rt_cost}
 
 
@@ -883,7 +884,7 @@ class Tutor:
         chat.log.append({"from": "student", "text": text, "tr": heard, **({"fix": fix} if fix else {})})
         chat.log.append({"from": "tutor", **reply, **({"summary": summary} if summary else {})})
         out = {"heard": heard, "reply": reply, "fix": fix, "summary": summary or None, "turn": chat.turns,
-               "turns": turns, "done": chat.done}
+               "turns": turns, "done": chat.done, "model": chat.model}   # the model that wrote it (the managers' engine line)
         if chat.done:
             out["usage"] = usage_of(chat)
         return out

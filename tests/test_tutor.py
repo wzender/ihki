@@ -672,7 +672,7 @@ def test_the_last_turn_tells_a_manager_what_the_conversation_cost_and_a_student_
     calls = MAX_TURNS + 1   # the opening and each sentence, 100 tokens in and 20 out each
     model = cost(DEFAULT_MODEL, 100 * calls, 20 * calls)
     assert turns[-1]["usage"] == {"model": DEFAULT_MODEL, "input_tokens": 100 * calls, "output_tokens": 20 * calls,
-                                  "model_cost": model, "tts_chars": 0, "stt_seconds": 0, "eleven_cost": 0, "cost": model}
+                                  "model_cost": model, "tts_chars": 0, "stt_seconds": 0, "eleven_cost": 0, "eleven_tts_cost": 0, "eleven_stt_cost": 0, "cost": model}
     assert "usage" not in for_viewer(turns[-1], manager=False) and for_viewer(turns[-1], manager=True) == turns[-1]
 
 

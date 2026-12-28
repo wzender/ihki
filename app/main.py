@@ -4196,7 +4196,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(502, str(e))
         if user and app.state.auth:
             tasks.add_task(app.state.auth.save_tutor_chat, chat.row())
-        return {"id": chat.id, "message": opening, "turns": tutor_turns_of(chat),
+        return {"id": chat.id, "message": opening, "turns": tutor_turns_of(chat), "model": chat.model,
                 "left": None if limit is None else max(0, limit - t.started(student, day))}
 
     @app.post("/api/tutor/turn", dependencies=[Depends(talks)])
@@ -5209,7 +5209,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             record_failure(app.state.auth, "text_to_speech")
             raise HTTPException(503, eleven_trouble(e, model))
         tutor_said_for(chat, text, model)
-        headers = {"Cache-Control": "private, no-store", "X-TTS-Provider": "elevenlabs.io"}
+        headers = {"Cache-Control": "private, no-store", "X-TTS-Provider": "elevenlabs.io", "X-TTS-Model": model}
         if chat.done and sees_cost(user):   # the goodbye is said after the summary: its cost line is brought up to date
             headers["X-Tutor-Usage"] = json.dumps(tutor_usage_of(chat))
         return Response(spoken, media_type="audio/mpeg", headers=headers)

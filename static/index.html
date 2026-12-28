@@ -432,6 +432,8 @@ body.tutor-chat{overflow:hidden}
 .tc-mic svg{width:22px;height:22px}
 .tc-call{border:0;background:none;color:inherit;font-size:20px;cursor:pointer;padding:4px 6px;border-radius:50%}
 .tc-call.on{background:var(--sumac);color:#fff}
+.tc-cost{white-space:pre-line}
+.tc-engine{display:block;margin-top:3px;font-size:11px;color:var(--muted);direction:rtl}
 .tc-engine{border:1px solid currentColor;background:none;color:inherit;font:600 13px/1.3 var(--f-body);border-radius:999px;padding:2px 10px;margin-inline-start:4px;cursor:pointer}
 .tc-step{color:var(--muted);font-size:13px}.tc-step:empty{display:none}
 .tc-dialog{display:flex;flex-direction:column;gap:2px;padding:2px 0}.tc-dialog[hidden]{display:none}
@@ -4211,6 +4213,7 @@ function openTutorChat(s){
   tc.type.onsubmit=e=>{ e.preventDefault(); const t=tc.input.value.trim();
     if(tc.rec||tc.recorder||(!t&&tc.speaks)) return tcListen();
     const said=tc.heardAs&&tc.heardAs.shown.trim()===t?tc.heardAs.said:t;   // not fixed: the recognizer's Arabic, more exact
+    if(!(tc.heardAs&&tc.heardAs.shown.trim()===t)) tc.heardBy=tc.heardAs?(tc.heardBy||"")+" · תוקן בהקלדה":"הוקלד";
     if(t&&tcSend(said)){ tc.input.value=""; tc.heardAs=null; tc.sync(); if(tc.heardHint){ tc.heardHint=false; tc.live.hidden=true; } } tcFocus(); };
   tc.fit=()=>{ const vv=window.visualViewport; if(!vv||!tc) return;   // the row stays above the phone's keyboard
     root.style.setProperty("--vvh",`${vv.height}px`); root.style.setProperty("--vvt",`${vv.offsetTop}px`); tc.log.scrollTop=tc.log.scrollHeight; };
@@ -4295,6 +4298,7 @@ async function tcSay(n,btn){   // the tutor's nth message in his own voice: said
   const part=async p=>{ const res=await api(`/api/tutor/say/${encodeURIComponent(t.id)}/${n}${p?`?part=${p}`:""}`,{cache:"no-store"});
     if(!res.ok) throw new Error((await res.json().catch(()=>({}))).detail||res.status);
     const u=res.headers&&res.headers.get("X-Tutor-Usage"); if(u){ try{ tcCostUpdate(t,JSON.parse(u)); }catch(e){} }
+    const by=res.headers&&res.headers.get("X-TTS-Model"); if(by&&btn) tcEngineVoice(btn.closest(".tc-msg"),`ElevenLabs (${by})`);
     return URL.createObjectURL(await res.blob()); };
   try{
     let urls;
@@ -4373,6 +4377,7 @@ function tcTutor(m){   // the tutor's message: the Arabic in Hebrew letters, wor
   hear.onclick=()=>{ if(voiced) tcSay(n,hear); else tcNote("🔇 "+tcNoVoice(),"bad trial"); };
   const own=tc.s.chatgpt;   // שיחה יומית עם רפיק: ChatGPT's is the only voice, so no other voice says a message
   b.append(tr,he,show,...(own?[]:[hear]),mark("tc-time",tcTime(),"small")); tc.log.append(b); tcScroll();
+  tcEngine(b,(m.live?`🔊 ${m.live} · ✍️ תעתיק ותרגום: `:"✍️ ")+(m.model||"המודל של השרת"));
   if(own) return;
   if(tc.dialog){ const t=tc; tcDialogState("speak"); tcSay(n,hear).finally(()=>{ if(tc===t) setTimeout(()=>{ if(tc===t) tcDialogNext(); },500); }); }   // the voice dialogue: said, then the student's turn
   else if(voiced&&tcAutoplay()&&!tc.call) tcSay(n,hear);   // in a live call the agent says it
@@ -4387,6 +4392,16 @@ function tcWord(el,w){   // a word's meaning in a bubble over it; a new word say
   const x=Math.min(Math.max(8,r.left+r.width/2-p.width/2-box.left),box.width-p.width-8);
   const above=r.top-box.top-p.height-8;
   pop.style.left=x+"px"; pop.style.top=(above>60?above:r.bottom-box.top+8)+"px";
+}
+/* Which engine did what (a manager's only, with the cost): the message's writer, its voice, who heard the student. */
+const tcEngines=()=>!AUTH_URL||can("tutor.cost");
+function tcEngine(msg,text){
+  if(!tcEngines()||!msg) return; let line=msg.querySelector(".tc-engine");
+  if(!line){ line=mark("tc-engine","","small"); msg.append(line); } line.dataset.base=text; line.textContent=text+(line.dataset.voice?" · 🔊 "+line.dataset.voice:"");
+}
+function tcEngineVoice(msg,voice){
+  if(!tcEngines()||!msg) return; const line=msg.querySelector(".tc-engine"); if(!line) return;
+  line.dataset.voice=voice; line.textContent=(line.dataset.base||"")+" · 🔊 "+voice;
 }
 function tcStudent(){   // the student's message, waiting for the tutor to say what he heard
   const b=mark("tc-msg out","","div"), p=mark("tc-tr heard","…","p");
@@ -4417,7 +4432,7 @@ async function tcStart(gender){
     const d=await r.json().catch(()=>({})); if(!tc) return; wait.remove();
     if(!r.ok){ tcNote(d.detail||"השיחה לא נפתחה. נסו שוב.","bad"); return; }
     tc.id=d.id; if(TUTOR_INFO&&d.left!=null) TUTOR_INFO.left=d.left;
-    tcCount(0,d.turns); tcTutor(d.message); tcLock(false);
+    tcCount(0,d.turns); tcTutor({...d.message,model:d.model,...(tc.s.chatgpt?{live:"ChatGPT"}:{})}); tcLock(false);
     // the conversation stays clean: the tip on words once on this device, never in the morning talk (its plan is above)
     if(!tc.s.morning&&!store.get("ihki.tcTipSeen",false)){ tcNote("לחצו על מילה כדי לראות מה היא אומרת · ✦ מסמן מילה שעוד לא למדתם"); store.set("ihki.tcTipSeen",true); }
     if(tc.s.morning&&!tc.s.chatgpt) morningCard={...tc.s.morning,done:true};
@@ -4530,6 +4545,7 @@ function tcHearsWith(){
 function tcSend(text){   // the student's sentence goes at once; false when it cannot go now
   if(!tc||tc.busy||tc.done||!tc.id) return false;
   const mine=tcStudent(), typing=tcNote(`${tc.s.who} ${tc.s.she?"מקלידה":"מקליד"}…`,"typing"); tcLock(true);
+  tcEngine(mine,"🎙️ זיהוי: "+(tc.heardBy||"הוקלד")); tc.heardBy=null;
   api("/api/tutor/turn",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:tc.id,text})})
     .then(async r=>{
       const d=await r.json().catch(()=>({})); if(!tc) return; typing.remove();
@@ -4539,7 +4555,7 @@ function tcSend(text){   // the student's sentence goes at once; false when it c
       }
       setTr(mine.querySelector(".heard"),d.heard||text);
       if(d.fix) tcFix(mine,d.fix);
-      tcTutor({...d.reply,fix:d.fix}); tcCount(d.turn,d.turns);
+      tcTutor({...d.reply,fix:d.fix,model:d.model}); tcCount(d.turn,d.turns);
       if(d.done) tcEnd(d.summary,d.usage);
       tcLock(false);
     })
@@ -4557,13 +4573,18 @@ function tcEnd(summary,usage){   // the conversation's last turn: its summary, a
 }
 function tcMoney(c){ return c==null?"אין מחיר במחירון":c<0.01?`${(c*100).toFixed(2)}¢`:`$${c.toFixed(c<1?3:2)}`; }
 // "עלות משוערת: $0.064 · claude-haiku-5-5: $0.017 (153,000 טוקנים) · ElevenLabs: $0.047 (420 תווי קול, 35 שניות זיהוי)"
-function tcCostLine(u){
+function tcCostLine(u){   // what the conversation cost, engine by engine: one line each
   const tokens=(u.input_tokens||0)+(u.output_tokens||0), he=n=>Math.round(n||0).toLocaleString("he-IL");
   const model=u.model_cost===undefined?u.cost:u.model_cost;   // a turn from before ElevenLabs was counted: the model's alone
-  let line=`עלות משוערת: ${tcMoney(u.cost)} · ${u.model}: ${tcMoney(model)} (${he(tokens)} טוקנים)`;
-  if(u.eleven_cost!==undefined) line+=` · ElevenLabs: ${tcMoney(u.eleven_cost)} (${he(u.tts_chars)} תווי קול, ${he(u.stt_seconds)} שניות זיהוי)`;
-  if(u.realtime_cost!==undefined) line+=` · ChatGPT (קול חי): ${tcMoney(u.realtime_cost)}`;
-  return line;
+  const maker=/^claude/.test(u.model||"")?"Anthropic":/^gemini/.test(u.model||"")?"Google":"";
+  const lines=[`עלות משוערת: ${tcMoney(u.cost)}`,`✍️ ${u.model}${maker?` (${maker})`:""}: ${tcMoney(model)} · ${he(tokens)} טוקנים`];
+  if(u.realtime_cost!==undefined) lines.push(`🤖 ChatGPT (קול חי, OpenAI): ${tcMoney(u.realtime_cost)}`);
+  if(u.eleven_tts_cost!==undefined){
+    if(u.tts_chars) lines.push(`🔊 ElevenLabs קול: ${tcMoney(u.eleven_tts_cost)} · ${he(u.tts_chars)} תווים`);
+    if(u.stt_seconds) lines.push(`🎙️ ElevenLabs זיהוי דיבור: ${tcMoney(u.eleven_stt_cost)} · ${he(u.stt_seconds)} שניות`);
+  }else if(u.eleven_cost!==undefined) lines.push(`🔊 ElevenLabs: ${tcMoney(u.eleven_cost)} (${he(u.tts_chars)} תווי קול, ${he(u.stt_seconds)} שניות זיהוי)`);
+  lines.push("🌐 זיהוי הדפדפן וקול המכשיר: חינם");
+  return lines.join("\n");
 }
 function tcCostUpdate(t,u){   // the summary's cost line, again when the goodbye has been said (its voice is counted too)
   const el=tc===t&&tc.log&&tc.log.querySelector(".tc-cost"); if(el) el.textContent=tcCostLine(u);
@@ -4658,7 +4679,7 @@ async function tcOpenAiCall(d,t,btn){
   }catch(e){ end(); throw e; }
   if(tc!==t||!tc.calling){ end(); return; }
   pc.onconnectionstatechange=()=>{ if(["failed","closed","disconnected"].includes(pc.connectionState)&&tc===t&&tc.call) tcCallEnded(); };
-  tc.since=d.since; tc.call={endSession:end}; tc.calling=false;
+  tc.since=d.since; tc.rtModel=d.model; tc.call={endSession:end}; tc.calling=false;
   btn.textContent="📵"; btn.setAttribute("aria-label","ניתוק השיחה הקולית"); tc.live.textContent=listening;
 }
 function tcHangUp(){ if(!tc) return; tc.calling=false; const c=tc.call; tc.call=null; if(c) try{ c.endSession(); }catch{} tcCallEnded(); }
@@ -4676,8 +4697,9 @@ async function tcCallPull(){   // the call's turns the page has not shown yet
     for(const turn of d.turns||[]){
       t.since=(t.since||0)+1;
       if(turn.error){ tcNote(`${turn.error} (${turn.said})`,"bad"); continue; }
-      const mine=tcStudent(); setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
-      tcTutor({...turn.reply,fix:turn.fix}); tcCount(turn.turn,turn.turns);
+      const mine=tcStudent(), gpt=t.s.chatgpt; setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
+      tcEngine(mine,"🎙️ זיהוי: "+(gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"));
+      tcTutor({...turn.reply,fix:turn.fix,model:turn.model,live:gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"}); tcCount(turn.turn,turn.turns);
       if(turn.done&&!t.done){ tcEnd(turn.summary,turn.usage); setTimeout(()=>{ if(tc===t&&t.call) tcHangUp(); },6000); }   // after the goodbye is said
     }
   }finally{ t.pulling=false; if(t.pullAgain){ t.pullAgain=false; tcCallPull(); } }
@@ -4790,6 +4812,7 @@ async function tcRecord(compare=false){
       if(!r.ok) throw new Error(d.detail||r.status);
       if(compare){ const heard=await Promise.race([browser,new Promise(r=>setTimeout(()=>r(""),4000))]); if(tc===t) await tcCompare(heard||"",d); return; }
       if(!d.text){ if(t.dialog) return tcDialogMiss(); tcNote("לא נשמע דיבור. לחצו ודברו, קרוב יותר למיקרופון."); return; }
+      t.heardBy="ElevenLabs"+(d.model?` (${d.model})`:"");
       if(t.dialog) return tcDialogSay(d.text);
       tcHeard(d.text,d.tr);
     }catch(err){
@@ -4815,11 +4838,11 @@ async function tcCompare(browserText,eleven){
   const E={text:eleven.text||"",tr:eleven.tr||eleven.text||"",model:eleven.model||"",language:eleven.language||"",hints:eleven.hints||0};
   const keep=chosen=>api("/api/tutor/stt-choice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:t.id,chosen,browser:B,eleven:E})}).catch(()=>{});
   if(!B.text&&!E.text){ tcNote("לא נשמע דיבור. לחצו ודברו, קרוב יותר למיקרופון."); return; }
-  if(norm(B.text)===norm(E.text)){ keep("same"); tcHeard(E.text,E.tr); return; }   // both heard the same: nothing to choose
+  if(norm(B.text)===norm(E.text)){ keep("same"); t.heardBy="הדפדפן ו-ElevenLabs (זהים)"; tcHeard(E.text,E.tr); return; }   // both heard the same: nothing to choose
   const box=mark("tc-sys tc-cmp",""); box.append(mark("","איזה זיהוי נכון יותר? (גרסת ניסיון)","p"));
   const pick=(label,side,chosen)=>{ const b=mark("btn tc-cmp-pick","","button"), tr=mark("tc-tr","","span"); b.type="button";
     setTr(tr,side.tr||"—"); b.append(mark("",label,"small"),tr); b.disabled=!side.text;
-    b.onclick=()=>{ box.remove(); keep(chosen); tcHeard(side.text,side.tr); }; return b; };
+    b.onclick=()=>{ box.remove(); keep(chosen); t.heardBy=chosen==="browser"?"הדפדפן (נבחר)":"ElevenLabs (נבחר)"; tcHeard(side.text,side.tr); }; return b; };
   const none=mark("btn","שניהם לא נכונים","button"); none.type="button";
   none.onclick=()=>{ box.remove(); keep("neither"); t.input.focus(); tcNote("הקלידו את מה שאמרתם, או לחצו 🎤 ונסו שוב."); };
   box.append(pick("🌐 הדפדפן",B,"browser"),pick("ElevenLabs",E,"eleven"),none); t.log.append(box); tcScroll();
@@ -4856,6 +4879,7 @@ function tcListen(){   // a tap starts listening; the recognition ends by itself
     if(tc.dialogDrop){ tc.dialogDrop=false; return; }   // the dialogue was paused: nothing goes
     if(!said){ if(tc.dialog&&(!err||err==="no-speech"||err==="aborted"))
         return tcDialogMiss(`${err||"בלי שגיאה"} · ${((Date.now()-t0)/1000).toFixed(1)} שנ' · ${sound?"נשמע קול":"לא נשמע קול"}`); tcNote(err&&err!=="no-speech"?"זיהוי הדיבור לא זמין כרגע. נסו שוב, או הקלידו.":"לא נשמע דיבור. לחצו ודברו, קרוב יותר למיקרופון."); return; }
+    tc.heardBy=`הדפדפן (${browserName()})`;
     if(tc.dialog) return tcDialogSay(said);
     tcHeard(said);
   };
