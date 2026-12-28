@@ -3320,15 +3320,16 @@ TUTOR_CHATGPT_CALL = """
 await sleep(800);
 const real=window.fetch, said=[]; let offer=null;
 window.fetch=(url,opts={})=>{ const u=String(url);
-  if(u.includes("/api/tutor/start")) return Promise.resolve(new Response(JSON.stringify({id:"chat1",turns:10,left:null,
-    message:{ar:"كيف حالك؟",tr:"כִּיף חַאלַכּ?",he:"מה שלומך?",words:[]}}),{status:200}));
+  if(u.includes("/api/tutor/start")){ out.startBody=JSON.parse(opts.body); return Promise.resolve(new Response(JSON.stringify({id:"chat1",turns:10,left:null,message:null}),{status:200})); }
   if(u.endsWith("/api/tutor/live")){ out.liveBody=JSON.parse(opts.body); return Promise.resolve(new Response(JSON.stringify({engine:"openai",client_secret:"ek_1",
     calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0}),{status:200})); }
   if(u.startsWith("https://openai.test/")){ offer={auth:opts.headers.Authorization,type:opts.headers["Content-Type"],sdp:opts.body};
     return Promise.resolve(new Response("v=0 answer",{status:201})); }
   if(u.includes("/api/tutor/live/chat1/said")){ said.push(JSON.parse(opts.body)); return Promise.resolve(new Response('{"turn":1}',{status:200})); }
-  if(u.includes("/api/tutor/live/chat1")) return Promise.resolve(new Response(JSON.stringify({done:false,turns:said.some(s=>s.said)?[
-    {heard:"אַנַא מַבְּסוּט",fix:null,reply:{ar:"تمام",tr:"תַמַאם",he:"מצוין",words:[]},summary:null,turn:1,turns:10,done:false}]:[]}),{status:200}));
+  if(u.includes("/api/tutor/live/chat1")){ const since=+new URL(u,location.href).searchParams.get("since"), all=[];
+    if(said.some(s=>s.opening)) all.push({opening:{ar:"مرحبا",tr:"מַרְחַבַּא",he:"שלום",words:[]},model:"claude-haiku-5-5"});
+    if(said.some(s=>s.said)) all.push({heard:"אַנַא מַבְּסוּט",fix:null,reply:{ar:"تمام",tr:"תַמַאם",he:"מצוין",words:[]},summary:null,turn:1,turns:10,done:false});
+    return Promise.resolve(new Response(JSON.stringify({done:false,turns:all.slice(since)}),{status:200})); }
   return real(url,opts); };
 let channel=null, closed=0;
 window.RTCPeerConnection=class{ constructor(){ this.connectionState="new"; }
@@ -3345,9 +3346,11 @@ openTutorChat({id:"morning",lesson:"2",title:"שיחה יומית עם רפיק"
 const btn=document.querySelector(".tc .tc-call");
 await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);   // the call starts by itself
 out.offer=offer; out.channel=channel.name; out.first=channel.sent[0];
-out.openingEngine=document.querySelector(".tc .tc-msg.in .tc-engine")?.textContent;
+out.before=document.querySelectorAll(".tc .tc-msg.in").length;   // ChatGPT opens: nothing is shown before it speaks
 const ev=m=>channel.onmessage({data:JSON.stringify(m)});
-ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"كيف حالك؟"}]}],usage:{a:1}}});   // the opening
+ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"مرحبا"}]}],usage:{a:1}}});   // ChatGPT's own opening
+await until(()=>document.querySelector(".tc .tc-msg.in"),5000);
+out.openingTr=document.querySelector(".tc .tc-msg.in .tr")?.textContent; out.openingEngine=document.querySelector(".tc .tc-msg.in .tc-engine")?.textContent;
 ev({type:"input_audio_buffer.committed",item_id:"i1"});
 ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i1",transcript:"انا مبسوط"});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"تمام"}]}],usage:{b:2}}});
@@ -3378,8 +3381,9 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
     assert r["otherVoice"] == 0 and r["hearButtons"] == 0   # ChatGPT's is the only voice: the opening is not said twice
     assert r["offer"] == {"auth": "Bearer ek_1", "type": "application/sdp", "sdp": "v=0 offer"}
     assert r["channel"] == "oai-events" and r["first"] == {"type": "response.create"}
-    assert r["openingEngine"] == "🔊 ChatGPT (gpt-realtime-2.1) · ✍️ תעתיק ותרגום: המודל של השרת"   # a manager's engine line
-    assert r["said"] == [{"said": "", "reply": "", "usage": {"a": 1}, "model": "gpt-realtime-2.1"},
+    assert r["startBody"]["partner"] == "rafiq" and r["before"] == 0   # ChatGPT writes and says the opening itself
+    assert r["openingEngine"] == "🔊 ChatGPT (gpt-realtime-2.1) · ✍️ תעתיק ותרגום: claude-haiku-5-5"   # a manager's engine line
+    assert r["said"] == [{"said": "", "reply": "مرحبا", "usage": {"a": 1}, "model": "gpt-realtime-2.1", "opening": True},
                          {"said": "انا مبسوط", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1"}]
     assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False
     # each answer goes with the very words it answered, even when their transcript comes after it (it waits)

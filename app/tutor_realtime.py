@@ -52,7 +52,9 @@ The app shows the student the Hebrew letters, the translation and the correction
 The call lasts {left} more sentence{"s" if left != 1 else ""} of the student. After their last one, answer it and say goodbye
 warmly in one sentence, and ask nothing more.
 
-Begin the call by saying exactly this, and nothing else: {opening}"""
+{f"Begin the call by saying exactly this, and nothing else: {opening}" if opening else
+ "Begin the call yourself, now: a short greeting for the time of day, your name, and your first question, as the rules "
+ "above say (one light question that opens a small situation, in words the student knows)."}"""
 
 
 def session(system: str, opening: str, turns: int, done: int, she: bool, keywords: list[str]) -> dict:

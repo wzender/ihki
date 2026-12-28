@@ -4177,18 +4177,20 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         t = tutor_for(user)
         if (scenario not in BY_ID and scenario != morning.ID) or gender not in ("m", "f"):
             raise HTTPException(400, "unknown scenario or gender")
-        sc = None
+        sc, own = None, False
         if scenario == morning.ID:   # the daily talk: the day's plan, made for this student
             if app.state.auth and not has_permission(user, "tutor.morning"):
                 raise HTTPException(403, refused("tutor.morning"))
             p = morning_plan(user, body.get("lesson") or None)[0]
-            if body.get("partner") == "rafiq" and chatgpt_talks(user):   # שיחה יומית עם רפיק: the same plan, with Rafiq
+            own = body.get("partner") == "rafiq" and chatgpt_talks(user)   # ChatGPT opens the call itself
+            if own:   # שיחה יומית עם רפיק: the same plan, with Rafiq
                 p = {**p, "who": morning.RAFIQ, "ar": morning.RAFIQ_AR, "she": False}
             sc = morning.scenario(p)
         student, day, limit, seed = tutor_day(user)
         try:
             chat, opening = t.start(scenario, gender, user["id"] if user else None,
-                                    user["email"].lower() if user else "", student, day, limit, seed, sc=sc)
+                                    user["email"].lower() if user else "", student, day, limit, seed, sc=sc,
+                                    opening=not own)
         except TutorLimit:
             raise HTTPException(429, f"סיימתם את {DAILY_LIMIT} השיחות של היום. נתראה מחר!")
         except TutorUnavailable as e:
@@ -5006,13 +5008,20 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         if chat is None:
             raise HTTPException(410, "השיחה הזו כבר לא פעילה")
         said, reply = (" ".join(str(body.get(k) or "").split())[:MAX_TEXT] for k in ("said", "reply"))
-        usage = body.get("usage")
+        usage, opening = body.get("usage"), body.get("opening") is True
 
         def run():
             with chat.lock:
                 chat.rt_cost += tutor_realtime.cost(usage, str(body.get("model") or ""))
                 if chat.done:
                     return None
+                if opening and reply and not any(m.get("from") == "tutor" for m in chat.log):
+                    try:   # ChatGPT's own opening line: the tutor writes it for the screen
+                        chat.live.append(t.annotate_opening(chat, reply))
+                    except TutorUnavailable as e:
+                        record_failure(app.state.auth, "model")
+                        chat.live.append({"error": str(e), "said": ""})
+                    return chat.turns
                 if not said or not reply:   # nothing heard, or nothing said: only its cost counts
                     return chat.turns
                 try:

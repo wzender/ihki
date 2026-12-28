@@ -4432,7 +4432,7 @@ async function tcStart(gender){
     const d=await r.json().catch(()=>({})); if(!tc) return; wait.remove();
     if(!r.ok){ tcNote(d.detail||"השיחה לא נפתחה. נסו שוב.","bad"); return; }
     tc.id=d.id; if(TUTOR_INFO&&d.left!=null) TUTOR_INFO.left=d.left;
-    tcCount(0,d.turns); tcTutor({...d.message,model:d.model,...(tc.s.chatgpt?{live:"ChatGPT"}:{})}); tcLock(false);
+    tcCount(0,d.turns); if(d.message) tcTutor({...d.message,model:d.model}); tcLock(false);   // רפיק: ChatGPT opens the call itself
     // the conversation stays clean: the tip on words once on this device, never in the morning talk (its plan is above)
     if(!tc.s.morning&&!store.get("ihki.tcTipSeen",false)){ tcNote("לחצו על מילה כדי לראות מה היא אומרת · ✦ מסמן מילה שעוד לא למדתם"); store.set("ihki.tcTipSeen",true); }
     if(tc.s.morning&&!tc.s.chatgpt) morningCard={...tc.s.morning,done:true};
@@ -4645,7 +4645,7 @@ async function tcOpenAiCall(d,t,btn){
   const say=text=>{ if(tc===t&&tc.call) tc.live.textContent=text; };
   const listening="🔴 בשיחה · דברו בערבית";
   const post=(said,w)=>{ chain=chain.then(()=>api(`/api/tutor/live/${encodeURIComponent(d.chat_id)}/said`,{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify({said,reply:w.opening?"":w.reply,usage:w.usage,model:d.model})}))
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({said,reply:w.reply,usage:w.usage,model:d.model,...(w.opening?{opening:true}:{})})}))
     .then(()=>{ if(tc===t) tcCallPull(); }).catch(()=>{}); };   // in order: the turns stay as they were said
   const pump=(late=false)=>{   // the answers whose student's words are known go, in order; a lost transcript waits 20 s at most
     clearTimeout(timer);
@@ -4687,8 +4687,6 @@ async function tcOpenAiCall(d,t,btn){
   if(tc!==t||!tc.calling){ end(); return; }
   pc.onconnectionstatechange=()=>{ if(["failed","closed","disconnected"].includes(pc.connectionState)&&tc===t&&tc.call) tcCallEnded(); };
   tc.since=d.since; tc.rtModel=d.model; tc.call={endSession:end}; tc.calling=false;
-  const opened=tc.log.querySelector(".tc-msg.in .tc-engine");   // the opening was shown before the call knew its model
-  if(opened&&d.model) tcEngine(opened.closest(".tc-msg"),opened.dataset.base.replace("🔊 ChatGPT ·",`🔊 ChatGPT (${d.model}) ·`));
   btn.textContent="📵"; btn.setAttribute("aria-label","ניתוק השיחה הקולית"); tc.live.textContent=listening;
 }
 function tcHangUp(){ if(!tc) return; tc.calling=false; const c=tc.call; tc.call=null; if(c) try{ c.endSession(); }catch{} tcCallEnded(); }
@@ -4705,7 +4703,8 @@ async function tcCallPull(){   // the call's turns the page has not shown yet
     if(tc!==t||!r.ok) return;
     for(const turn of d.turns||[]){
       t.since=(t.since||0)+1;
-      if(turn.error){ tcNote(`${turn.error} (${turn.said})`,"bad"); continue; }
+      if(turn.error){ tcNote(turn.said?`${turn.error} (${turn.said})`:turn.error,"bad"); continue; }
+      if(turn.opening){ tcTutor({...turn.opening,model:turn.model,live:`ChatGPT (${t.rtModel||"realtime"})`}); continue; }   // ChatGPT's own opening
       const mine=tcStudent(), gpt=t.s.chatgpt; setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
       tcEngine(mine,"🎙️ זיהוי: "+(gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"));
       tcTutor({...turn.reply,fix:turn.fix,model:turn.model,live:gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"}); tcCount(turn.turn,turn.turns);

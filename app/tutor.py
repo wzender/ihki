@@ -785,23 +785,24 @@ class Tutor:
             return self._started.setdefault(key, n)
 
     def start(self, scenario: str, gender: str, user_id: str | None, email: str, student: str, day: str,
-              limit: int | None, seed=None, sc: dict | None = None) -> tuple[Chat, dict]:
+              limit: int | None, seed=None, sc: dict | None = None, opening: bool = True) -> tuple[Chat, dict | None]:
         """A new conversation and the tutor's opening message (see `message`). Raises TutorLimit past the day's
-        `limit` (None: none), and TutorUnavailable when the model fails (the conversation is then not counted)."""
+        `limit` (None: none), and TutorUnavailable when the model fails (the conversation is then not counted).
+        opening=False: the voice partner opens it itself (a ChatGPT call, see `annotate_opening`): no message yet."""
         sc = sc or BY_ID[scenario]
         if limit is not None and self.started(student, day, seed) >= limit:
             raise TutorLimit()
         chat = Chat(id=str(uuid.uuid4()), scenario=scenario, gender=gender, user_id=user_id, email=email,
                     system=system_prompt(sc, gender), model=self.model, sc=sc if scenario not in BY_ID else None)
-        messages = [{"role": "user", "content": OPEN}]
-        data = self._answer(chat, messages)
-        opening = self.message(data, sc)
-        chat.log.append({"from": "tutor", **opening})
+        first = None
+        if opening:
+            first = self.message(self._answer(chat, [{"role": "user", "content": OPEN}]), sc)
+            chat.log.append({"from": "tutor", **first})
         with self._lock:
             self._started[(student, day)] = self._started.get((student, day), 0) + 1
             self._sweep()
             self._chats[chat.id] = chat
-        return chat, opening
+        return chat, first
 
     def get(self, chat_id: str, user_id: str | None) -> Chat | None:
         with self._lock:
@@ -866,11 +867,24 @@ class Tutor:
         last = chat.turns + 1 >= turns_of(chat)
         note = ("This turn was spoken in a live voice call, and your message has already been said aloud: "
                 f"«{said}». Fill every field for exactly that message: its words in order (mend only the spelling "
-                "of this machine transcript), and its translation. Judge the student's sentence as always.")
+                "of this machine transcript), and its translation. The voice partner has already judged the "
+                "student's sentence, and its judgement stands: if its message gave a right sentence (\"بنقول ...\"), "
+                "fill fix_* with exactly that sentence; if it did not correct them, leave fix_* empty.")
         if last:
             note += " This is the student's last sentence: write the summary."
         return self._finish(chat, text, self._answer(chat, last_turn(self.model, chat.messages + [
             {"role": "user", "content": text}], note)), last)
+
+    def annotate_opening(self, chat: Chat, said: str) -> dict:
+        """The opening line of a ChatGPT call, which the voice partner wrote and said itself (`said`, Arabic): the
+        tutor writes it for the screen (Hebrew letters, words, translation). {"opening": message, "model"}."""
+        note = ("This conversation is a live voice call, and the partner has already opened it aloud: "
+                f"«{said}». Fill every field for exactly that message: its words in order (mend only the spelling "
+                "of this machine transcript), and its translation.")
+        first = self.message(self._answer(chat, last_turn(self.model, [{"role": "user", "content": OPEN}], note)),
+                             scenario_of(chat))
+        chat.log.append({"from": "tutor", **first})
+        return {"opening": first, "model": chat.model}
 
     def _finish(self, chat: Chat, text: str, data: dict, last: bool) -> dict:
         """The turn out of the model's answer `data` to the student's `text`: kept in the log, and as the page gets it."""

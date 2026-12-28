@@ -118,3 +118,27 @@ def test_the_chatgpt_daily_talk_is_with_rafiq_and_the_daily_talk_stays_ramis(ope
         rafiq, rami = opened(partner="rafiq"), opened()
         assert "رفيق" in rafiq.system and "رامي" not in rafiq.system.split("YOUR ROLE NOW")[-1]
         assert "رامي" in rami.system.split("YOUR ROLE NOW")[-1]
+
+
+def test_chatgpt_opens_rafiqs_call_itself_and_the_tutor_only_writes_it_for_the_screen(openai):
+    """The voice partner carries the call: it writes its own opening (the tutor does not write one first), and its
+    judgement of a sentence stands on the screen too."""
+    with client(MorningAuth(), FakeClient()) as c:
+        r = c.post("/api/tutor/start", json={"scenario": "morning", "gender": "m", "partner": "rafiq"}, headers=bearer("teacher"))
+        assert r.status_code == 200 and r.json()["message"] is None
+        chat = c.app.state.tutor.get_any(r.json()["id"])
+        assert chat.input_tokens == 0 and not chat.log   # no model was asked for an opening
+        c.post("/api/tutor/live", json={"id": chat.id, "engine": "openai"}, headers=bearer("teacher"))
+        instructions = openai.seen[-1][2]["session"]["instructions"]
+        assert "Begin the call yourself, now" in instructions and "exactly this" not in instructions
+        c.post(f"/api/tutor/live/{chat.id}/said", json={"said": "", "reply": "مرحبا! انا رفيق. مين فتح الباب؟",
+                                                       "usage": USAGE, "opening": True}, headers=bearer("teacher"))
+        ((first,),) = [c.get(f"/api/tutor/live/{chat.id}?since=0", headers=bearer("teacher")).json()["turns"]]
+        assert first["opening"]["tr"] and first["model"] and chat.turns == 0 and chat.log[0]["from"] == "tutor"
+        assert "«مرحبا! انا رفيق. مين فتح الباب؟»" in json.dumps(chat.messages, ensure_ascii=False)
+        c.post(f"/api/tutor/live/{chat.id}/said", json={"said": "انا فتحت", "reply": "حلو! وين قعدت؟", "usage": USAGE},
+               headers=bearer("teacher"))
+        assert "its judgement stands" in json.dumps(chat.messages[-2], ensure_ascii=False)
+        # the daily talk with Rami still opens with the tutor's message
+        rami = c.post("/api/tutor/start", json={"scenario": "morning", "gender": "m"}, headers=bearer("teacher")).json()
+        assert rami["message"]["tr"]
