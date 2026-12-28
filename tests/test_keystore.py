@@ -399,3 +399,8 @@ def test_an_openai_key_is_tried_with_openai_before_it_is_kept(monkeypatch):
     with pytest.raises(keystore.KeyRefused, match="OpenAI"):
         keystore.check("OPENAI_API_KEY", "sk-bad")
     assert "OPENAI_API_KEY" in keystore.NAMES and "OPENAI_API_KEY" not in keystore.PUBLIC
+
+
+def test_the_tables_check_takes_every_key_the_panel_may_set():
+    from app.keystore import CREATE_APP_SECRETS, MIGRATE_APP_SECRETS, NAMES
+    assert all(f"'{n}'" in CREATE_APP_SECRETS and f"'{n}'" in MIGRATE_APP_SECRETS for n in NAMES)

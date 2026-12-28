@@ -61,15 +61,17 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 OPENAI_URL = "https://api.openai.com/v1"
 MAX_LEN = 300
 TIMEOUT = 15
-CREATE_APP_SECRETS = ("create table public.app_secrets (name text primary key check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID','STATIONS_WEBHOOK_URL')), "
+# the names the table takes: every key the panel may set (NAMES), so a new one is never left out of the check
+_SECRET_NAMES = ",".join(f"'{n}'" for n in NAMES)
+CREATE_APP_SECRETS = (f"create table public.app_secrets (name text primary key check (name in ({_SECRET_NAMES})), "
                       "ciphertext text not null, last4 text not null default '', updated_by text not null default '', "
                       "updated_at timestamptz not null default now()); "
                       "alter table public.app_secrets enable row level security; "
                       "revoke all on public.app_secrets from anon, authenticated;")
-# for a table made before TUTOR_MODEL or GEMINI_API_KEY could be kept in it
+# for a table made before the newer keys (TUTOR_MODEL, GEMINI_API_KEY, ..., OPENAI_API_KEY) could be kept in it
 MIGRATE_APP_SECRETS = ("alter table public.app_secrets drop constraint if exists app_secrets_name_check; "
                        "alter table public.app_secrets add constraint app_secrets_name_check "
-                       "check (name in ('SAWTAK_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','TUTOR_MODEL','ELEVEN_LABS_API_KEY','ELEVEN_LABS_VOICE_ID','ELEVEN_LABS_TUTOR_VOICE_ID','ELEVEN_LABS_TUTOR_FEMALE_VOICE_ID','STATIONS_WEBHOOK_URL'));")
+                       f"check (name in ({_SECRET_NAMES}));")
 
 
 class KeyRefused(ValueError):
