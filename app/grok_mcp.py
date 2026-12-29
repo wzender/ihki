@@ -1911,6 +1911,35 @@ def build(app, *, approvals: ApprovalStore | None = None, limiter: MutationLimit
             diagnostics.note_refusal(exc)
             return {"ok": False, "error": str(exc)}
 
+    @tool(description=("Return read-only aggregates of how much the conversations with the tutor (יאללה נדבר, the "
+                       "daily talk, שיחה יומית עם רפיק) are used and what they cost: conversations, completed ones, "
+                       "distinct and returning students, minutes, turns, tokens per model (text and realtime audio, "
+                       "cached apart), voice characters, recognized seconds and estimated dollars, for the whole "
+                       "period, per day, week or month, and optionally per class, lesson or scenario. The prices used "
+                       "are returned in price_table. A row with fewer than 3 students is insufficient_data, never "
+                       "zero. Returns no identities, transcripts or recordings."),
+          structured_output=True)
+    async def get_tutor_usage(
+        from_date: str, to_date: str, interval: Literal["day", "week", "month"] = "week",
+        class_id: int | None = None, group_by: Literal["none", "class", "lesson", "scenario"] = "none",
+        timezone: str = "Asia/Jerusalem",
+    ) -> dict[str, Any]:
+        current, store = actor(), auth()
+        if current is None or store is None:
+            return {"ok": False, "error": "נתוני השיחות אינם זמינים"}
+        try:
+            answer = await _bounded_read(lambda: monitoring.tutor_usage(
+                store, current, from_date=from_date, to_date=to_date, interval=interval, class_id=class_id,
+                group_by=group_by, timezone_name=timezone))
+            log.info("MCP tutor usage outcome=ok actor_id=%s class_id=%s range=%s..%s", current.get("id"), class_id,
+                     from_date, to_date)
+            return {"ok": True, **answer}
+        except monitoring.MonitoringError as exc:
+            log.info("MCP tutor usage outcome=refused actor_id=%s class_id=%s range=%s..%s reason=%s",
+                     current.get("id"), class_id, from_date, to_date, type(exc).__name__)
+            diagnostics.note_refusal(exc)
+            return {"ok": False, "error": str(exc)}
+
     course_mcp.register(tool, app=app, actor=actor, limiter=limiter, approvals=class_approvals, read=_bounded_read,
                         ttl=APPROVAL_TTL)
 

@@ -25,6 +25,35 @@ PRICES = {
     "claude-fable-5": (10.00, 50.00),
 }
 MAX_DAYS = 90
+PRICES_UPDATED = "2026-12-28"   # when the lists here and in tutor_realtime.py were last checked against the price pages
+
+
+def overrides() -> dict:
+    """The server's own price list, the setting TUTOR_PRICES_JSON, so a price change needs no new code:
+    {"updated": "YYYY-MM-DD", "text": {model: [input, output]}, "realtime": {model: [text in, cached text in, text out,
+    audio in, cached audio in, audio out]}}, dollars per million tokens. {} when it is not set or cannot be read."""
+    import json
+    import os
+    try:
+        data = json.loads(os.environ.get("TUTOR_PRICES_JSON", "") or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def price_table() -> dict:
+    """The prices the estimates use, and when they were last updated."""
+    from . import tutor_realtime
+    set_ = overrides()
+    text = {**{m: list(p) for m, p in PRICES.items()},
+            **{m: p for m, p in (set_.get("text") or {}).items() if isinstance(p, list) and len(p) == 2}}
+    realtime = {m: tutor_realtime.price(m) for m in {*tutor_realtime.PRICES, *(set_.get("realtime") or {})}}
+    return {"updated": str(set_.get("updated") or PRICES_UPDATED), "currency": "USD",
+            "source": "the server's defaults; the setting TUTOR_PRICES_JSON overrides them without new code",
+            "text_models_per_million_tokens": {m: {"input": p[0], "output": p[1]} for m, p in sorted(text.items())},
+            "realtime_models_per_million_tokens": {m: dict(zip(tutor_realtime.KINDS, p)) for m, p in sorted(realtime.items())},
+            "elevenlabs": {"tts_per_1000_characters": dict(ELEVEN_TTS_PER_1K),
+                           "stt_per_hour": _env_price("ELEVEN_STT_PER_HOUR_USD", ELEVEN_STT_PER_HOUR)}}
 # ElevenLabs, by the API's list prices (upper bounds; the env can set others): the tutor's voice in dollars per 1,000
 # characters said, by model prefix; the student's speech recognized (Scribe, with the lesson's words as keyterms) in
 # dollars per hour of audio
@@ -54,6 +83,9 @@ def eleven_stt_cost(seconds: float) -> float:
 
 def price_of(model: str) -> tuple[float, float] | None:
     model = str(model or "").strip()
+    set_ = (overrides().get("text") or {}).get(model)
+    if isinstance(set_, list) and len(set_) == 2 and all(isinstance(x, (int, float)) and x >= 0 for x in set_):
+        return (set_[0], set_[1])
     best = max((key for key in PRICES if model.startswith(key)), key=len, default=None)
     return PRICES[best] if best else None
 

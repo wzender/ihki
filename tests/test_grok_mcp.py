@@ -151,7 +151,7 @@ def test_narrow_tools_are_discoverable():
         "get_exercise_difficulty",
         "get_system_error_reports", "list_feedback",
         "get_pronunciation_difficulties", "get_learning_progress", "compare_class_difficulties",
-        "get_learning_bottlenecks", "get_game_popularity",
+        "get_learning_bottlenecks", "get_game_popularity", "get_tutor_usage",
         "get_course_outline", "get_word_bank", "get_course_topic", "prepare_course_change", "publish_course_change",
         "prepare_course_publish", "publish_course_version"]
     assert all(tool.output_schema for tool in tools)
@@ -882,7 +882,7 @@ def test_streamable_http_initializes_and_discovers_tools(monkeypatch):
         "get_exercise_difficulty",
         "get_system_error_reports", "list_feedback",
         "get_pronunciation_difficulties", "get_learning_progress", "compare_class_difficulties",
-        "get_learning_bottlenecks", "get_game_popularity",
+        "get_learning_bottlenecks", "get_game_popularity", "get_tutor_usage",
         "get_course_outline", "get_word_bank", "get_course_topic", "prepare_course_change", "publish_course_change",
         "prepare_course_publish", "publish_course_version"]
 

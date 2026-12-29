@@ -2122,6 +2122,26 @@ class SupabaseAuth:
                 break
         return rows[:limit]
 
+    def tutor_usage_detail_rows(self, since: datetime, until: datetime, limit: int = 20_000) -> tuple[list[dict], bool]:
+        """What each conversation begun in [since, until) used, for get_tutor_usage: whose it is, its scenario, turns,
+        tokens and times, and its "usage" entry (the first of its messages; see tutor.Chat.usage_entry). Nothing else
+        of the messages is read. The rows stay on the server; callers return aggregates only. (rows, truncated)."""
+        fields = "id,user_id,scenario,turns,finished,model,input_tokens,output_tokens,created_at,updated_at,usage:messages->0"
+        rows: list[dict] = []
+        while len(rows) <= limit:
+            query = urllib.parse.urlencode([("select", fields),
+                                            ("created_at", f"gte.{since.astimezone(timezone.utc).isoformat()}"),
+                                            ("created_at", f"lt.{until.astimezone(timezone.utc).isoformat()}"),
+                                            ("order", "created_at.asc,id.asc"), ("limit", PAGE), ("offset", len(rows))])
+            batch = self._admin(f"/rest/v1/tutor_chats?{query}") or []
+            rows += batch
+            if len(batch) < PAGE:
+                break
+        for row in rows:   # a conversation from before the entry was kept: its first message is not read further
+            if not (isinstance(row.get("usage"), dict) and row["usage"].get("from") == "usage"):
+                row["usage"] = None
+        return rows[:limit], len(rows) > limit
+
     def tutor_stt_choices(self, since: datetime, limit: int = 5_000) -> list[dict]:
         """The trial's comparisons of speech recognition (the conversations' entries from "stt") since `since`."""
         out: list[dict] = []

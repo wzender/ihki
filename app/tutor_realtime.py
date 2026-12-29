@@ -101,14 +101,39 @@ def _n(d, *path) -> int:
     return d if isinstance(d, int) and d > 0 else 0
 
 
+KINDS = ("text_input_tokens", "text_cached_input_tokens", "text_output_tokens",
+         "audio_input_tokens", "audio_cached_input_tokens", "audio_output_tokens")   # in PRICES' order
+MAX_RESPONSE_TOKENS = 2_000_000   # a page's report is not trusted beyond a sane bound
+
+
+def price(name: str = "") -> tuple:
+    """The model's six prices: the server's setting (tutor_usage.overrides) where it has them, else the list above."""
+    from .tutor_usage import overrides
+    name = name or model()
+    set_ = (overrides().get("realtime") or {}).get(name)
+    if isinstance(set_, list) and len(set_) == 6 and all(isinstance(x, (int, float)) and x >= 0 for x in set_):
+        return tuple(set_)
+    return PRICES.get(name, PRICES[DEFAULT_MODEL])
+
+
+def tokens(usage: dict | None) -> dict:
+    """One response's tokens, kind by kind (KINDS), from response.done's usage: the cached ones apart from the rest."""
+    if not isinstance(usage, dict):
+        return dict.fromkeys(KINDS, 0)
+    i, o = usage.get("input_token_details") or {}, usage.get("output_token_details") or {}
+    text_cached, audio_cached = _n(i, "cached_tokens_details", "text_tokens"), _n(i, "cached_tokens_details", "audio_tokens")
+    counts = (max(0, _n(i, "text_tokens") - text_cached), text_cached, _n(o, "text_tokens"),
+              max(0, _n(i, "audio_tokens") - audio_cached), audio_cached, _n(o, "audio_tokens"))
+    return {k: min(v, MAX_RESPONSE_TOKENS) for k, v in zip(KINDS, counts)}
+
+
+def cost_of(counts: dict, name: str = "") -> float:
+    """The dollars of tokens counted kind by kind (KINDS)."""
+    return sum(max(0, int(counts.get(k) or 0)) * p for k, p in zip(KINDS, price(name))) / 1e6
+
+
 def cost(usage: dict | None, name: str = "") -> float:
     """The dollars of one response of the realtime model, from response.done's usage (an estimate)."""
     if not isinstance(usage, dict):
         return 0.0
-    t_in, t_cached, t_out, a_in, a_cached, a_out = PRICES.get(name or model(), PRICES[DEFAULT_MODEL])
-    i, o = usage.get("input_token_details") or {}, usage.get("output_token_details") or {}
-    text_cached, audio_cached = _n(i, "cached_tokens_details", "text_tokens"), _n(i, "cached_tokens_details", "audio_tokens")
-    text_in, audio_in = max(0, _n(i, "text_tokens") - text_cached), max(0, _n(i, "audio_tokens") - audio_cached)
-    dollars = (text_in * t_in + text_cached * t_cached + audio_in * a_in + audio_cached * a_cached
-               + _n(o, "text_tokens") * t_out + _n(o, "audio_tokens") * a_out) / 1e6
-    return round(min(dollars, 5.0), 6)   # a page's report is not trusted beyond a sane bound
+    return round(min(cost_of(tokens(usage), name), 5.0), 6)   # a page's report is not trusted beyond a sane bound

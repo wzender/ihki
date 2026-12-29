@@ -4191,6 +4191,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             chat, opening = t.start(scenario, gender, user["id"] if user else None,
                                     user["email"].lower() if user else "", student, day, limit, seed, sc=sc,
                                     opening=not own)
+            chat.partner = "rafiq" if own else ""
         except TutorLimit:
             raise HTTPException(429, f"סיימתם את {DAILY_LIMIT} השיחות של היום. נתראה מחר!")
         except TutorUnavailable as e:
@@ -5014,6 +5015,9 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         def run():
             with chat.lock:
                 chat.rt_cost += tutor_realtime.cost(usage, str(body.get("model") or ""))
+                chat.rt_model = tutor_realtime.model()   # the server's own: the session was made with it
+                for kind, n in tutor_realtime.tokens(usage).items():
+                    chat.rt_tokens[kind] = chat.rt_tokens.get(kind, 0) + n
                 if chat.done:
                     return None
                 if opening and reply and not any(m.get("from") == "tutor" for m in chat.log):

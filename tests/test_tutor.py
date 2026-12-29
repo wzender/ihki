@@ -103,7 +103,10 @@ def test_a_conversation_runs_its_turns_and_ends_with_a_summary(monkeypatch):
     assert last["messages"][-1]["role"] == "system"                   # told this is the last sentence
     assert len(last["messages"]) == 2 + 2 * MAX_TURNS                 # the opening, then each turn: nothing rewritten
     kept = auth.chats[opened["id"]]
-    assert kept["finished"] and kept["turns"] == MAX_TURNS and len(kept["messages"]) == 1 + 2 * MAX_TURNS
+    assert kept["finished"] and kept["turns"] == MAX_TURNS and len(kept["messages"]) == 2 + 2 * MAX_TURNS   # and what it used
+    used = kept["messages"][0]   # first, for get_tutor_usage: nothing of what was said
+    assert used["from"] == "usage" and used["lesson"] and used["started"] <= used["ended"] and used["realtime"] is None
+    assert set(used) == {"from", "partner", "lesson", "started", "ended", "tts_chars", "tts_cost", "stt_seconds", "realtime"}
 
 
 def test_the_model_comes_from_the_environment_haiku_by_default(monkeypatch):

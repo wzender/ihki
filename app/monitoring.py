@@ -1523,3 +1523,164 @@ def game_popularity(auth: Any, actor: dict[str, Any], *, from_date: object, to_d
             "Comparing answers for overlapping date ranges can narrow small groups; thresholds apply per answer.",
         ],
     }
+
+
+# ---- what the conversations with the tutor used and cost (get_tutor_usage) ----
+
+TUTOR_USAGE_TRACKED_SINCE = date(2026, 12, 29)   # each conversation's own usage entry (tutor.Chat.usage_entry)
+TUTOR_GROUPS = frozenset({"none", "class", "lesson", "scenario"})
+MAX_TUTOR_MINUTES = 120   # a conversation left open is not hours of talk
+
+
+def _tutor_record(row: dict, tz: ZoneInfo) -> dict[str, Any] | None:
+    """One stored conversation as the aggregates read it; None when its time cannot be read."""
+    from .tutor import BY_ID
+    created, updated = _activity_stamp(row.get("created_at")), _activity_stamp(row.get("updated_at"))
+    if created is None or not row.get("user_id"):
+        return None
+    used = row.get("usage") if isinstance(row.get("usage"), dict) else {}
+    began, ended = _activity_stamp(used.get("started")) or created, _activity_stamp(used.get("ended")) or updated or created
+    num = lambda value: max(0, int(value or 0)) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+    scenario = "rafiq" if used.get("partner") == "rafiq" else str(row.get("scenario") or "unknown")
+    realtime = used.get("realtime") if isinstance(used.get("realtime"), dict) else None
+    return {"user_id": str(row["user_id"]), "local_date": created.astimezone(tz).date(), "scenario": scenario,
+            "lesson": str(used.get("lesson") or (BY_ID.get(scenario) or {}).get("lesson") or "") or None,
+            "minutes": min(MAX_TUTOR_MINUTES, max(0.0, (ended - began).total_seconds() / 60)),
+            "turns": _turns(row), "finished": row.get("finished") is True, "detailed": bool(used),
+            "model": str(row.get("model") or "unknown"), "input_tokens": num(row.get("input_tokens")),
+            "output_tokens": num(row.get("output_tokens")), "tts_chars": num(used.get("tts_chars")),
+            "tts_cost": float(used.get("tts_cost") or 0) if isinstance(used.get("tts_cost"), (int, float)) else 0.0,
+            "stt_seconds": float(used.get("stt_seconds") or 0) if isinstance(used.get("stt_seconds"), (int, float)) else 0.0,
+            "realtime": realtime}
+
+
+def _tutor_metrics(records: list[dict[str, Any]], *, threshold: bool = True) -> dict[str, Any]:
+    """The aggregates of some conversations. Fewer than MIN_DIFFICULTY_STUDENTS people: insufficient_data, never
+    numbers (and never zero)."""
+    from statistics import median
+    from . import tutor_realtime, tutor_usage
+    people = {r["user_id"] for r in records}
+    if threshold and 0 < len(people) < MIN_DIFFICULTY_STUDENTS:
+        return {"status": "insufficient_data"}
+    days: dict[str, set[date]] = {}
+    for r in records:
+        days.setdefault(r["user_id"], set()).add(r["local_date"])
+    text: dict[str, dict[str, int]] = {}
+    live: dict[str, dict[str, int]] = {}
+    for r in records:
+        t = text.setdefault(r["model"], {"conversations": 0, "text_input_tokens": 0, "text_output_tokens": 0})
+        t["conversations"] += 1; t["text_input_tokens"] += r["input_tokens"]; t["text_output_tokens"] += r["output_tokens"]
+        if r["realtime"]:
+            m = live.setdefault(str(r["realtime"].get("model") or "unknown"), {"conversations": 0, **dict.fromkeys(tutor_realtime.KINDS, 0)})
+            m["conversations"] += 1
+            for kind in tutor_realtime.KINDS:
+                value = r["realtime"].get(kind)
+                m[kind] += max(0, int(value)) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+    by_model: list[dict[str, Any]] = []
+    for name, t in sorted(text.items(), key=lambda kv: -kv[1]["conversations"]):
+        spent = tutor_usage.cost(name, t["text_input_tokens"], t["text_output_tokens"])
+        by_model.append({"model": name, "kind": "text", **t, "priced": spent is not None,
+                         "estimated_cost_usd": None if spent is None else round(spent, 4)})
+    for name, m in sorted(live.items(), key=lambda kv: -kv[1]["conversations"]):
+        by_model.append({"model": name, "kind": "realtime_voice", **m, "priced": True,
+                         "estimated_cost_usd": round(tutor_realtime.cost_of(m, name), 4)})
+    tts_chars, stt_seconds = sum(r["tts_chars"] for r in records), sum(r["stt_seconds"] for r in records)
+    if tts_chars or stt_seconds:
+        by_model.append({"model": "elevenlabs", "kind": "speech", "tts_characters": tts_chars,
+                         "stt_seconds": round(stt_seconds, 1), "priced": True,
+                         "estimated_cost_usd": round(sum(r["tts_cost"] for r in records) + tutor_usage.eleven_stt_cost(stt_seconds), 4)})
+    n, minutes = len(records), [r["minutes"] for r in records]
+    total = round(sum(item["estimated_cost_usd"] or 0 for item in by_model), 4)
+    return {"status": "available", "conversations": n, "completed_conversations": sum(r["finished"] for r in records),
+            "distinct_students": len(people), "returning_students": sum(len(d) > 1 for d in days.values()),
+            "total_minutes": round(sum(minutes), 1),
+            "avg_minutes_per_conversation": round(sum(minutes) / n, 1) if n else None,
+            "median_minutes_per_conversation": round(median(minutes), 1) if n else None,
+            "avg_turns_per_conversation": round(sum(r["turns"] for r in records) / n, 1) if n else None,
+            "student_speech_minutes": round(stt_seconds / 60, 1) if stt_seconds else None,
+            "tutor_speech_minutes": None,   # not measured: the voices are billed by characters or tokens
+            "conversations_with_detailed_usage": sum(r["detailed"] for r in records),
+            "by_model": by_model, "estimated_cost_usd": total,
+            "avg_cost_per_conversation_usd": round(total / n, 4) if n else None,
+            "unpriced_models": sorted(item["model"] for item in by_model if not item["priced"])}
+
+
+def tutor_usage(auth: Any, actor: dict[str, Any], *, from_date: object, to_date: object, interval: object = "week",
+                class_id: int | None = None, group_by: object = "none", timezone_name: object = "Asia/Jerusalem",
+                today: date | None = None) -> dict[str, Any]:
+    """How much the conversations with the tutor (יאללה נדבר, the daily talk, שיחה יומית עם רפיק) are used and what
+    they cost, for the classes the manager may see: aggregates only, no identities, nothing of what was said."""
+    from . import tutor_usage as prices
+    from .tutor import BY_ID
+    if not isinstance(timezone_name, str):
+        raise MonitoringError("timezone חייב להיות אזור זמן תקין של IANA")
+    try:
+        tz = ZoneInfo(timezone_name)
+    except (KeyError, ValueError):
+        raise MonitoringError("timezone חייב להיות אזור זמן תקין של IANA") from None
+    if group_by not in TUTOR_GROUPS:
+        raise MonitoringError("group_by חייב להיות none, class, lesson או scenario")
+    start, end, clean_interval = validate_range(from_date, to_date, interval, today=today or datetime.now(tz).date())
+    classes, scope = _scope(auth, actor, class_id)
+    since = datetime.combine(start, time.min, tz).astimezone(timezone.utc)
+    until = datetime.combine(end + timedelta(days=1), time.min, tz).astimezone(timezone.utc)
+    try:
+        email_to_id = {str(user.get("email") or "").strip().lower(): str(user["id"])
+                       for user in auth.users() if user.get("id") and user.get("email")}
+        rows, truncated = auth.tutor_usage_detail_rows(since, until)
+    except (AuthUnavailable, AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise MonitoringUnavailable("נתוני השיחות אינם זמינים") from exc
+    if truncated:
+        raise MonitoringError("יש יותר מדי שיחות בטווח הזה. בקשו טווח קצר יותר.")
+
+    def members(some: list[dict]) -> set[str]:
+        return {email_to_id[email] for row in some for email in
+                (str(value).strip().lower() for value in row.get("emails", ()) if value) if email in email_to_id}
+
+    user_ids = members(classes)
+    every = [record for record in (_tutor_record(row, tz) for row in rows if isinstance(row, dict)) if record]
+    records = [r for r in every if r["user_id"] in user_ids and start <= r["local_date"] <= end]
+
+    keys: list[date] = []
+    cursor = start
+    while cursor <= end:
+        key = _period_key(cursor, clean_interval)
+        if not keys or keys[-1] != key:
+            keys.append(key)
+        cursor += timedelta(days=1)
+    series = [{"date": key.isoformat(),
+               **_tutor_metrics([r for r in records if _period_key(r["local_date"], clean_interval) == key])} for key in keys]
+
+    groups: list[dict[str, Any]] | None = None
+    if group_by == "class":
+        groups = [{"class_id": row.get("id"), "class_name": row.get("name", ""),
+                   **_tutor_metrics([r for r in records if r["user_id"] in members([row])])} for row in classes]
+    elif group_by in ("lesson", "scenario"):
+        titles = {"rafiq": "שיחה יומית עם רפיק", "morning": "השיחה היומית", **{k: v.get("title", k) for k, v in BY_ID.items()}}
+        names = sorted({r[group_by] or "unknown" for r in records})
+        groups = [{group_by: name, **({"title": titles.get(name, name)} if group_by == "scenario" else {}),
+                   **_tutor_metrics([r for r in records if (r[group_by] or "unknown") == name])} for name in names]
+    if groups is not None:
+        groups.sort(key=lambda g: -(g.get("conversations") or 0))
+
+    answer = {**scope, "from_date": start.isoformat(), "to_date": end.isoformat(), "interval": clean_interval,
+              "timezone": timezone_name, "group_by": group_by,
+              "tracked_since": TUTOR_USAGE_TRACKED_SINCE.isoformat(),
+              "tracking_note": ("Conversations, turns and the text model's tokens are kept for every conversation. The "
+                                "realtime (ChatGPT) tokens, the voice's characters, the recognized seconds and the exact "
+                                "start and end are kept from tracked_since on; an earlier conversation counts its text "
+                                "model only, and its minutes are from its first save to its last."),
+              "summary": _tutor_metrics(records), "series": series,
+              "price_table": prices.price_table(),
+              "privacy_threshold": {"minimum_students": MIN_DIFFICULTY_STUDENTS},
+              "cost_note": "הערכה לפי ספירת טוקנים ותווים ולפי המחירון שב-price_table; החשבונית של הספק (OpenAI, Anthropic, ElevenLabs) היא המספר הקובע."}
+    if groups is not None:
+        answer["groups"] = groups
+    if class_id is None and has_permission(actor, "*"):
+        # accounts in no class (the team's own trials, as שיחה יומית עם רפיק is now): what they used, without a head count
+        outside = _tutor_metrics([r for r in every if r["user_id"] not in user_ids and start <= r["local_date"] <= end],
+                                 threshold=False)
+        for key in ("distinct_students", "returning_students", "status"):
+            outside.pop(key, None)
+        answer["accounts_outside_classes"] = outside
+    return answer

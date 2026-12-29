@@ -695,6 +695,10 @@ class Chat:
     tts_cost: float = 0.0   # their dollars, by each play's model
     stt_seconds: float = 0.0   # ElevenLabs: the seconds of the student's speech it recognized
     rt_cost: float = 0.0   # OpenAI's realtime voice model in a live ChatGPT call (tutor_realtime.cost), in dollars
+    rt_tokens: dict = field(default_factory=dict)   # its tokens, kind by kind (tutor_realtime.tokens), and its model
+    rt_model: str = ""
+    partner: str = ""   # "rafiq": שיחה יומית עם רפיק (a ChatGPT call)
+    started: float = field(default_factory=time.time)
     model: str = DEFAULT_MODEL
     live: list[dict] = field(default_factory=list)   # the turns of a live call (tutor_agent), for the page to show
     sc: dict | None = None   # the scenario when it is not one of SCENARIOS (the morning talk, made for the student)
@@ -703,9 +707,19 @@ class Chat:
     def row(self) -> dict:
         """The conversation as the table `tutor_chats` keeps it."""
         return {"id": self.id, "user_id": self.user_id, "email": self.email, "scenario": self.scenario,
-                "gender": self.gender, "messages": self.log, "turns": self.turns, "finished": self.done,
+                "gender": self.gender, "messages": [self.usage_entry(), *self.log], "turns": self.turns, "finished": self.done,
                 "model": self.model, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
                 "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+
+    def usage_entry(self) -> dict:
+        """What the conversation used, kept first among its messages (as the "stt" entries are kept there), for
+        get_tutor_usage: nothing of what was said. Every reader of the messages picks them by "from"."""
+        stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        return {"from": "usage", "partner": self.partner, "lesson": (self.sc or BY_ID.get(self.scenario) or {}).get("lesson"),
+                "started": stamp(self.started), "ended": stamp(time.time()),
+                "tts_chars": self.tts_chars, "tts_cost": round(self.tts_cost, 6), "stt_seconds": round(self.stt_seconds, 1),
+                "realtime": {"model": self.rt_model, **self.rt_tokens} if self.rt_tokens else None}
 
 
 # models that take a `role: "system"` message in the middle of `messages` (the others answer 400)
