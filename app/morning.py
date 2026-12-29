@@ -8,7 +8,7 @@ lesson they are on (a few words of it they have not practised yet, to learn in t
 from __future__ import annotations
 
 from . import tutor
-from .phrases import CATEGORIES, LESSONS, PHRASES
+from .phrases import CATEGORIES, LESSONS, PHRASES, through
 
 ID = "morning"   # the scenario's id: one conversation a day
 WEAK_BELOW = 75   # a sentence whose best score is under this is one to practise again
@@ -32,11 +32,14 @@ def _lesson_of_cat() -> dict[str, str]:
 
 
 def current_lesson(asked: str | None, attempts: list[dict]) -> str:
-    """The lesson the student is on: the one the page says (the class's lesson the student chose), else that of their
-    latest recording, else the course's first."""
+    """The lesson the student is on: the one the page says (the class's lesson the student chose; one not written yet
+    is the last written lesson before it), else that of their latest recording, else the course's first."""
     ready = [l["id"] for l in LESSONS if not l.get("soon")]
     if asked in ready:
         return asked
+    earlier = [l for l in through(asked, [l["id"] for l in LESSONS]) if l in ready] if asked else []
+    if earlier:   # a lesson still to be written (its class is ahead of the course): the last written one before it
+        return earlier[-1]
     of = _lesson_of_cat()
     for r in attempts:   # newest first
         if of.get(r.get("cat")) in ready:

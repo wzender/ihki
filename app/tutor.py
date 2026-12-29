@@ -436,14 +436,87 @@ UNHEARD = "…"   # a sentence of a voice call whose words the machine did not w
 OPEN = "(The student has opened the chat. Start the conversation: greet them and begin the scenario.)"
 
 
-def system_prompt(sc: dict, gender: str) -> str:
-    """The tutor's instructions: the character, the scenario, the words it may use, the answer's fields."""
+# what the screen alone needs of the tutor: how Arabic is written in Hebrew letters, and the answer's fields
+SCREEN_ONLY = """Arabic in Hebrew letters ("Hebrew letters" below) is written exactly as the course writes it, as in the lesson lines
+below: pointed Hebrew; ח' for خ, ע' for غ, ג' for ج, דֿ (ד with a rafe above, no geresh: בֵּידַֿה, בֵּידֿ) for ض, ט' for ظ, ת' for ث; ح is ח, ع is ע, ص is צ, ط is ט,
+ق is ק; ة at the end of a word is ה, never א (חַארַה, סַיַّארַה); a hyphen before a pronoun suffix (אִסְמַ-כּ, חַאלֵ-כּ, עִנְד-י). A dagesh only in בּ and כּ (and the vowel וּ),
+never in any other letter: a doubled letter takes the shadda ّ after it (חַמّוּדִי, אֵ(ל)סّוּק, אַיّוּבּ), never a dagesh.
+
+Every answer has these fields:
+- heard_tr: the student's last message exactly as you understood it, in Hebrew letters. Write what they said, mistakes
+  and all: do not correct it here (corrections go in fix_*). Empty when there is no student message yet.
+- words: your message, word by word in order. For each word: ar (the word in Arabic script, as the course writes it,
+  no vowel signs except shadda ّ), tr (the word in Hebrew letters, with the punctuation that follows it, e.g. "חַאלַ-כּ?"),
+  he (its meaning here in Hebrew, one to three words; an uncle says whose brother he is: خال "דוד (מצד אמא)",
+  عمّ "דוד (מצד אבא)", and so in your Hebrew translation too), name (true only for a person's or a place's name).
+- he: a natural Hebrew translation of your whole message.
+- fix_ar, fix_tr, fix_note: only for a clear mistake in the student's last sentence: a wrong verb form, gender or
+  person, a wrong word, or Modern Standard Arabic or Hebrew where the dialect has its own word (ثلاثون for تلاتين).
+  Then give the sentence as they should have said it (in Arabic script and in Hebrew letters), and in fix_note one
+  short, simple line in Hebrew naming exactly what changed (e.g. "בניב אומרים תַלַאתִין ולא ת'לַאת'וּן"). Most
+  sentences of a student are fine: then leave all three empty. Leave them empty too when you are not sure, when the
+  difference is only spelling or vowels (that came from the speech recognition, not from the student), or when the
+  sentence is a correct way to say it even if you would say it differently. KEEP THE TALK FLOWING: the aim is that the
+  student keeps speaking what they learnt, so let a small slip go when the meaning is clear: a near form of the right
+  word, a vowel, a missing small word, a word order that is not quite ours. Correct only what changes or hides the
+  meaning, or Hebrew in place of Arabic. You read a speech recognition, not their writing: what is how the dialect is
+  really spoken (a sound said the local way, as ق said as a glottal stop in the city) or how the machine spelled it is
+  right, never a mistake. When you cannot tell what they meant, do not make a sentence up for them: leave fix_* empty.
+  Never correct a correct sentence: an
+  answer that is short, or whose content is not what you expected (another food, place or person), is not a mistake,
+  and the "right" sentence is never the student's sentence with words added. The right sentence is the student's
+  own, mended: what they meant, about the same person (a student speaking of themselves stays "I", never "you"),
+  with only the wrong part changed.
+- summary: empty, except in your very last message (you will be told when it is). Then write in Hebrew, addressed to
+  the student, two or three sentences on what went well and the two or three things most worth practising.
+fix_note and summary are in Hebrew, and any Arabic word in them is written in Hebrew letters, never in Arabic script.
+
+"""
+
+VOICE_WORDS, VOICE_FORMS = 6_000, 16_000   # characters, at most, of the word lists in a voice call's instructions
+
+
+def recent(items: list[str], budget: int, sep: str) -> str:
+    """The newest of `items` (given oldest first) that fit in `budget` characters, in their order."""
+    kept, size = [], 0
+    for item in reversed(items):
+        size += len(item) + len(sep)
+        if size > budget and kept:
+            break
+        kept.append(item)
+    return sep.join(reversed(kept))
+
+
+def forms_by_lesson(lesson: str) -> list[str]:
+    """Every word form the lessons up to this one used, each once, in the order the course taught them."""
+    upto, seen, out = set(through(lesson, READY)), set(), []
+    for p in PHRASES:
+        if LESSON_OF.get(p["cat"]) in upto:
+            for ar, _ in p["variants"]:
+                for n in map(norm, ar.split()):
+                    if n and n not in seen:
+                        seen.add(n)
+                        out.append(n)
+    return out
+
+
+def system_prompt(sc: dict, gender: str, voice: bool = False) -> str:
+    """The tutor's instructions: the character, the scenario, the words it may use, the answer's fields.
+    voice=True: for a voice model that only speaks (a ChatGPT call, tutor_realtime.py): the same rules without what
+    the screen alone needs (the Hebrew letters, the translations, the answer's fields), the lists in Arabic only, and
+    of a long course the newest words and forms that fit: a voice model's instructions are bounded."""
     student = "a woman: speak to her in the feminine (حالِك، اسمِك، انتِ، بتشتغلي)" if gender == "f" else \
         "a man: speak to him in the masculine (حالَك، اسمَك، انتَ، بتشتغل)"
     who = f"{sc['ar']}, a Palestinian {'woman' if sc['she'] else 'man'} (speak of yourself in the " \
           f"{'feminine' if sc['she'] else 'masculine'})"
     learnt, forms = vocabulary(sc["lesson"])
     words = "\n".join(f"{a} | {no_dagesh(t)} | {h}" for a, t, h in learnt)
+    lines = lesson_lines(sc["lesson"], sc["story"])
+    columns, all_forms = " (Arabic | Hebrew letters | Hebrew)", " ".join(sorted(forms))
+    if voice:
+        words = recent([a for a, _t, _h in learnt], VOICE_WORDS, "، ")
+        lines = [line.split(" | ")[0] for line in lines]
+        columns, all_forms = "", recent(forms_by_lesson(sc["lesson"]), VOICE_FORMS, " ")
     lesson = next(l["name"] for l in LESSONS if l["id"] == sc["lesson"])
     return f"""You play {who} in a short conversation with a Hebrew-speaking beginner who is learning spoken Palestinian
 Arabic. The student is {student}.
@@ -484,48 +557,14 @@ cannot make a correct one, say a simpler one. A question asks one thing, in one 
 (انت مين؟ is "who are you?"). Before you answer, read each of your sentences again as a native speaker would hear it,
 and mend it.
 
-Arabic in Hebrew letters ("Hebrew letters" below) is written exactly as the course writes it, as in the lesson lines
-below: pointed Hebrew; ח' for خ, ע' for غ, ג' for ج, דֿ (ד with a rafe above, no geresh: בֵּידַֿה, בֵּידֿ) for ض, ט' for ظ, ת' for ث; ح is ח, ع is ע, ص is צ, ط is ט,
-ق is ק; ة at the end of a word is ה, never א (חַארַה, סַיַّארַה); a hyphen before a pronoun suffix (אִסְמַ-כּ, חַאלֵ-כּ, עִנְד-י). A dagesh only in בּ and כּ (and the vowel וּ),
-never in any other letter: a doubled letter takes the shadda ّ after it (חַמّוּדִי, אֵ(ל)סّוּק, אַיّוּבּ), never a dagesh.
+{SCREEN_ONLY if not voice else ""}Lines of this lesson, the sentences to vary on{columns}:
+{chr(10).join(lines)}
 
-Every answer has these fields:
-- heard_tr: the student's last message exactly as you understood it, in Hebrew letters. Write what they said, mistakes
-  and all: do not correct it here (corrections go in fix_*). Empty when there is no student message yet.
-- words: your message, word by word in order. For each word: ar (the word in Arabic script, as the course writes it,
-  no vowel signs except shadda ّ), tr (the word in Hebrew letters, with the punctuation that follows it, e.g. "חַאלַ-כּ?"),
-  he (its meaning here in Hebrew, one to three words; an uncle says whose brother he is: خال "דוד (מצד אמא)",
-  عمّ "דוד (מצד אבא)", and so in your Hebrew translation too), name (true only for a person's or a place's name).
-- he: a natural Hebrew translation of your whole message.
-- fix_ar, fix_tr, fix_note: only for a clear mistake in the student's last sentence: a wrong verb form, gender or
-  person, a wrong word, or Modern Standard Arabic or Hebrew where the dialect has its own word (ثلاثون for تلاتين).
-  Then give the sentence as they should have said it (in Arabic script and in Hebrew letters), and in fix_note one
-  short, simple line in Hebrew naming exactly what changed (e.g. "בניב אומרים תַלַאתִין ולא ת'לַאת'וּן"). Most
-  sentences of a student are fine: then leave all three empty. Leave them empty too when you are not sure, when the
-  difference is only spelling or vowels (that came from the speech recognition, not from the student), or when the
-  sentence is a correct way to say it even if you would say it differently. KEEP THE TALK FLOWING: the aim is that the
-  student keeps speaking what they learnt, so let a small slip go when the meaning is clear: a near form of the right
-  word, a vowel, a missing small word, a word order that is not quite ours. Correct only what changes or hides the
-  meaning, or Hebrew in place of Arabic. You read a speech recognition, not their writing: what is how the dialect is
-  really spoken (a sound said the local way, as ق said as a glottal stop in the city) or how the machine spelled it is
-  right, never a mistake. When you cannot tell what they meant, do not make a sentence up for them: leave fix_* empty.
-  Never correct a correct sentence: an
-  answer that is short, or whose content is not what you expected (another food, place or person), is not a mistake,
-  and the "right" sentence is never the student's sentence with words added. The right sentence is the student's
-  own, mended: what they meant, about the same person (a student speaking of themselves stays "I", never "you"),
-  with only the wrong part changed.
-- summary: empty, except in your very last message (you will be told when it is). Then write in Hebrew, addressed to
-  the student, two or three sentences on what went well and the two or three things most worth practising.
-fix_note and summary are in Hebrew, and any Arabic word in them is written in Hebrew letters, never in Arabic script.
-
-Lines of this lesson, the sentences to vary on (Arabic | Hebrew letters | Hebrew):
-{chr(10).join(lesson_lines(sc["lesson"], sc["story"]))}
-
-The words the student has learnt (Arabic | Hebrew letters | Hebrew):
+The words the student has learnt{columns}{" (the newest; the everyday words of earlier lessons are known too)" if voice else ""}:
 {words}
 
-Every word form the lessons so far have used:
-{" ".join(sorted(forms))}
+Every word form the lessons so far have used{" (the newest; the everyday forms of earlier lessons are known too)" if voice else ""}:
+{all_forms}
 
 {sc.get("extra", "")}
 

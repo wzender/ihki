@@ -79,6 +79,7 @@ from .tts import (BASELINE_VOICES, ELEVEN_MODEL, FALLBACK_OFF, ELEVEN_PREFIX, ST
 from .tutor import letters as tutor_letters
 from .tutor import for_viewer as tutor_for_viewer
 from .tutor import heard_for as tutor_heard_for, said_for as tutor_said_for, usage_of as tutor_usage_of
+from .tutor import system_prompt as tutor_system_prompt
 from .tutor import (BY_ID, DAILY_LIMIT, MAX_TEXT, MAX_TURNS, SCENARIOS, Tutor, TutorLimit,
                     TutorUnavailable, CREATE_TUTOR_CHATS, default_model as default_tutor_model, load_tutor,
                     vocabulary as tutor_vocabulary, scenario_of, spoken as tutor_spoken,
@@ -4958,7 +4959,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         if openai:   # ChatGPT hears and speaks (tutor_realtime.py); the page connects to OpenAI with a short-lived secret
             learnt, _ = tutor_vocabulary(sc["lesson"])
             opening = next((m for m in reversed(chat.log) if m.get("from") == "tutor"), {}).get("ar", "")
-            body_ = tutor_realtime.session(chat.system, opening, tutor_turns_of(chat), chat.turns, bool(sc.get("she")),
+            body_ = tutor_realtime.session(tutor_system_prompt(sc, chat.gender, voice=True), opening, tutor_turns_of(chat), chat.turns, bool(sc.get("she")),
                                            [ar for ar, _tr, _he in reversed(learnt)])
             try:
                 secret = await asyncio.to_thread(tutor_realtime.client_secret, app.state.keys.get("OPENAI_API_KEY"), body_)

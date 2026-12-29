@@ -217,3 +217,15 @@ def test_the_example_talk_is_in_the_partners_own_name():
     assert "\nرامي: مرحبا!" in morning.scenario(p)["extra"]
     rafiq = morning.scenario({**p, "who": morning.RAFIQ, "ar": morning.RAFIQ_AR})["extra"]
     assert "\nرفيق: مرحبا!" in rafiq and "رامي:" not in rafiq
+
+
+def test_a_lesson_not_written_yet_talks_about_the_last_written_lesson_before_it(monkeypatch):
+    """A class ahead of the course (stage ד's lesson 27 while only lesson 26 is written): the talk is on the last
+    written lesson before it, never on the course's first."""
+    from app import phrases
+    ids = [l["id"] for l in phrases.LESSONS]
+    last = ids[-1]
+    monkeypatch.setattr(morning, "LESSONS", [*phrases.LESSONS, {"id": "99.2", "name": "שיעור 27", "soon": True}])
+    monkeypatch.setattr(morning, "through", lambda lesson, lessons: lessons[:lessons.index(lesson) + 1] if lesson in lessons else [])
+    assert morning.current_lesson("99.2", []) == last
+    assert morning.current_lesson(last, []) == last and morning.current_lesson(None, []) == ids[0]

@@ -162,3 +162,26 @@ def test_an_answer_to_words_the_machine_did_not_write_down_is_a_turn_too_so_the_
         assert "did not write down the student's words" in json.dumps(live.messages[-2], ensure_ascii=False)
         gone = c.post("/api/tutor/live/no-such-chat/said", json={"said": "x", "reply": "y"}, headers=bearer("teacher"))
         assert gone.status_code == 410   # the page then ends the call
+
+
+def test_a_voice_calls_instructions_are_arabic_only_and_bounded_for_a_long_course(openai, monkeypatch):
+    """A later stage's student has learnt thousands of words: the voice model gets the rules, the lesson's sentences
+    and the newest words and forms that fit, in Arabic only (it only speaks), never the screen's Hebrew letters."""
+    import re
+    from app import tutor
+    from app.tutor import BY_ID, system_prompt
+    sc = BY_ID["l10"] if "l10" in BY_ID else next(iter(BY_ID.values()))
+    full, voice = system_prompt(sc, "m"), system_prompt(sc, "m", voice=True)
+    lists = voice.split("Lines of this lesson")[1].split("YOUR ROLE NOW")[0]
+    assert not re.search(r"[\u05d0-\u05ea]", lists) and "heard_tr:" not in voice and "heard_tr:" in full
+    assert "YOU lead the conversation" in voice and "YOUR ROLE NOW" in voice and len(voice) < len(full) * 0.7
+    monkeypatch.setattr(tutor, "VOICE_WORDS", 200)
+    monkeypatch.setattr(tutor, "VOICE_FORMS", 300)
+    small = system_prompt(sc, "m", voice=True)
+    forms = small.split("known too):\n")[2].split("\n\n")[0]
+    newest = tutor.forms_by_lesson(sc["lesson"])[-1]
+    assert len(forms) <= 300 and newest in forms.split() and len(small) < len(voice)   # the newest are kept
+    with client(TutorAuth(), FakeClient()) as c:   # the call is made with it
+        chat = start(c).json()
+        c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher"))
+        assert "heard_tr:" not in openai.seen[-1][2]["session"]["instructions"]
