@@ -783,3 +783,13 @@ def test_the_tutors_own_arabic_must_be_a_natives_sentence_from_the_first_message
     p = system_prompt(BY_ID[next(iter(BY_ID))], "m")
     assert "YOUR OWN ARABIC IS ALWAYS RIGHT, from the very first message" in p
     assert "never the two glued together" in p
+
+
+def test_a_manager_has_no_daily_limit_and_a_student_keeps_theirs(monkeypatch):
+    students_have_the_tutor(monkeypatch)
+    with client(TutorAuth(kept_today=DAILY_LIMIT), FakeClient()) as c:
+        assert c.get("/api/tutor", headers=bearer("teacher")).json()["left"] is None
+        for _ in range(2):
+            r = start(c)
+            assert r.status_code == 200 and r.json()["left"] is None
+        assert start(c, "student").status_code == 429   # a student: the day's conversations are over
