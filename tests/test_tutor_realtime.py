@@ -185,3 +185,22 @@ def test_a_voice_calls_instructions_are_arabic_only_and_bounded_for_a_long_cours
         chat = start(c).json()
         c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher"))
         assert "heard_tr:" not in openai.seen[-1][2]["session"]["instructions"]
+
+
+def test_the_voice_says_back_what_it_heard_and_that_is_the_students_sentence_on_the_screen(openai):
+    assert tutor_realtime.heard("قلت: انا بدّي كيس حليب. حلو! وين الدكّان؟") == ("انا بدّي كيس حليب", "حلو! وين الدكّان؟")
+    assert tutor_realtime.heard("انتَ قلت، في البيت؟ اه!") == ("في البيت", "اه!")
+    assert tutor_realtime.heard("حلو! وين الدكّان؟") == ("", "حلو! وين الدكّان؟")   # it did not say them back
+    with client(TutorAuth(), FakeClient()) as c:
+        chat = start(c).json()
+        c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher"))
+        assert "SAY BACK WHAT YOU HEARD, FIRST, EVERY TIME" in openai.seen[-1][2]["session"]["instructions"]
+        c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
+               json={"said": "انا بد اسحاق عاليد", "reply": "قلت: انا بدّي كيس حليب. حلو! وين الدكّان؟", "usage": USAGE})
+        live = c.app.state.tutor.get_any(chat["id"])
+        asked = json.dumps(live.messages[-3:-1], ensure_ascii=False)
+        assert "انا بدّي كيس حليب" in asked and "اسحاق" not in asked and "«حلو! وين الدكّان؟»" in asked
+        assert live.live[-1]["heard_by"] == "voice"
+        c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
+               json={"said": "في البيت", "reply": "حلو!", "usage": USAGE})
+        assert live.live[-1]["heard_by"] == "transcription" and "في البيت" in json.dumps(live.messages[-3:-1], ensure_ascii=False)

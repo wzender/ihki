@@ -5032,8 +5032,12 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                     return chat.turns
                 if not reply or opening:   # nothing said in answer: only its cost counts
                     return chat.turns
+                # the voice model says back what it heard before it answers: its own hearing is the student's sentence
+                # on the screen (the separate transcription only where it did not say it back)
+                echo, answer = tutor_realtime.heard(reply)
                 try:   # an answer to words the machine did not write down is a turn too: the call must end
-                    chat.live.append(t.annotate(chat, said, reply))
+                    turn = t.annotate(chat, echo or said, answer or reply)
+                    chat.live.append({**turn, "heard_by": "voice" if echo else "transcription"})
                 except TutorUnavailable as e:
                     record_failure(app.state.auth, "model")
                     chat.live.append({"error": str(e), "said": said})

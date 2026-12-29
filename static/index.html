@@ -4720,7 +4720,7 @@ async function tcCallPull(){   // the call's turns the page has not shown yet
       if(turn.error){ tcNote(turn.said?`${turn.error} (${turn.said})`:turn.error,"bad"); continue; }
       if(turn.opening){ tcTutor({...turn.opening,model:turn.model,live:`ChatGPT (${t.rtModel||"realtime"})`}); continue; }   // ChatGPT's own opening
       const mine=tcStudent(), gpt=t.s.chatgpt; setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
-      tcEngine(mine,"🎙️ זיהוי: "+(gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"));
+      tcEngine(mine,"🎙️ זיהוי: "+(gpt?(turn.heard_by==="transcription"?"התמלול של OpenAI (gpt-4o-transcribe)":`ChatGPT (${t.rtModel||"realtime"}), כפי שחזר על דבריכם`):"ElevenLabs (שיחה חיה)"));
       tcTutor({...turn.reply,fix:turn.fix,model:turn.model,live:gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"}); tcCount(turn.turn,turn.turns);
       if(turn.done&&!t.done){ tcEnd(turn.summary,turn.usage); setTimeout(()=>{ if(tc===t&&t.call) tcHangUp(); },6000); }   // after the goodbye is said
     }
