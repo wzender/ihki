@@ -4641,7 +4641,13 @@ async function tcOpenAiCall(d,t,btn){
   const pc=new RTCPeerConnection(), out=new Audio(); out.autoplay=true;
   let mic=null, first=true, lastItem=null, chain=Promise.resolve(), timer=0;
   const heardOf={}, used=new Set(), queue=[];   // each answer waits for the transcript of the very words it answered
-  let meter=null, box=null, answered=0, closing=false, bye=0;
+  let meter=null, box=null, answered=0, closing=false, bye=0, saying="", shown=false;
+  // the student's sentence goes on the screen as soon as ChatGPT has said it back, before its answer to it: the
+  // turn's own writing (POST .../said) then fills the same message
+  const ECHO=/^\s*(?:انت.?\s+)?قلت.?\s*[:،,\-]?\s*(.+?)\s*[.!؟?…]/s;
+  const early=text=>{ if(first||shown) return; const m=ECHO.exec(text); if(!m||!m[1].replace(/[\s.]/g,"")) return; shown=true;
+    api(`/api/tutor/live/${encodeURIComponent(d.chat_id)}/heard`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({said:m[1]})})
+      .then(r=>r.ok?r.json():{}).then(x=>{ if(tc!==t||!x.heard) return; const b=tcStudent(); setTr(b.querySelector(".heard"),x.heard); (t.early=t.early||[]).push(b); }).catch(()=>{}); };
   const end=()=>{ clearTimeout(timer); clearTimeout(bye); if(meter) meter(); try{ dc.close(); }catch{} try{ pc.close(); }catch{}
     if(mic) mic.getTracks().forEach(x=>x.stop()); out.srcObject=null;
     if(box){ box.remove(); box=null; } if(tc===t){ t.type.hidden=false; } };
@@ -4664,7 +4670,17 @@ async function tcOpenAiCall(d,t,btn){
   };
   pc.ontrack=e=>{ out.srcObject=e.streams[0]; };
   const dc=pc.createDataChannel("oai-events");
-  dc.onopen=()=>dc.send(JSON.stringify({type:"response.create"}));   // the conversation's opening line
+  // what the recognizer is told, turn by turn: the partner's last question, so the answer is heard in its light
+  let ctx=0; const tell=input=>{ try{ dc.send(JSON.stringify({type:"session.update",event_id:`ctx-${++ctx}`,session:{type:"realtime",audio:{input}}})); }catch{} };
+  const context=reply=>{ const base=d.transcription; if(!base||!reply) return;
+    const asked=reply.replace(/^\s*(?:انت.?\s+)?قلت.?\s*[:،,\-]?\s*.+?[.!؟?…]+\s*/s,"").slice(-200).trim();   // without what it said back
+    if(asked) tell({transcription:{...base,prompt:`${base.prompt||""} السؤال الأخير للطالب: ${asked}`.trim()}}); };
+  dc.onopen=()=>{
+    // a headset's microphone is by the mouth; a phone on its speaker or a laptop is not (the session's default)
+    const label=(mic&&mic.getAudioTracks&&mic.getAudioTracks()[0]||{}).label||"";
+    if(/head(set|phone)|ear(phone|bud|piece)|airpods|buds|bluetooth|hands-?free|אוזני/i.test(label)) tell({noise_reduction:{type:"near_field"}});
+    dc.send(JSON.stringify({type:"response.create"}));   // the conversation's opening line
+  };
   dc.onmessage=e=>{
     let m; try{ m=JSON.parse(e.data); }catch{ return; }
     if(tc!==t) return;
@@ -4674,13 +4690,16 @@ async function tcOpenAiCall(d,t,btn){
     else if(m.type==="output_audio_buffer.stopped"){ state("listen"); if(closing){ clearTimeout(bye); bye=setTimeout(hangUp,1500); } }   // the goodbye was said
     else if(m.type==="conversation.item.input_audio_transcription.completed"||m.type==="conversation.item.input_audio_transcription.failed"){
       heardOf[m.item_id||lastItem||"?"]=m.transcript||""; pump(); }
+    else if(m.type==="response.created"){ saying=""; shown=false; }
+    else if(m.type==="response.output_audio_transcript.delta"||m.type==="response.audio_transcript.delta"){ saying+=m.delta||""; early(saying); }
     else if(m.type==="response.done"){
       const r=m.response||{}, reply=(r.output||[]).flatMap(o=>o.content||[]).map(c=>c.transcript||c.text||"").join(" ").trim();
       const item=first||!lastItem||used.has(lastItem)?null:lastItem; if(item) used.add(item);
-      queue.push({reply,usage:r.usage,opening:first,item}); first=false; pump();
+      queue.push({reply,usage:r.usage,opening:first,item}); first=false; pump(); context(reply);
       // the call ends with its last sentence, whatever the server made of it: after the goodbye is said (20 s at most)
       if(item&&++answered>=left&&!closing){ closing=true; bye=setTimeout(hangUp,20000); }
     }
+    else if(m.type==="error"&&m.error&&/^ctx-/.test(m.error.event_id||"")){}   // a hint the session did not take: the call goes on
     else if(m.type==="error"&&m.error) tcNote(`השיחה החיה: ${m.error.message||m.error.code||"שגיאה"}`,"bad trial");
   };
   try{
@@ -4719,7 +4738,8 @@ async function tcCallPull(){   // the call's turns the page has not shown yet
       t.since=(t.since||0)+1;
       if(turn.error){ tcNote(turn.said?`${turn.error} (${turn.said})`:turn.error,"bad"); continue; }
       if(turn.opening){ tcTutor({...turn.opening,model:turn.model,live:`ChatGPT (${t.rtModel||"realtime"})`}); continue; }   // ChatGPT's own opening
-      const mine=tcStudent(), gpt=t.s.chatgpt; setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
+      const mine=t.early&&t.early.shift()||tcStudent(), gpt=t.s.chatgpt; t.log.append(mine);   // its place: after the turns before it
+      setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
       tcEngine(mine,"🎙️ זיהוי: "+(gpt?(turn.heard_by==="transcription"?"התמלול של OpenAI (gpt-4o-transcribe)":`ChatGPT (${t.rtModel||"realtime"}), כפי שחזר על דבריכם`):"ElevenLabs (שיחה חיה)"));
       tcTutor({...turn.reply,fix:turn.fix,model:turn.model,live:gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"}); tcCount(turn.turn,turn.turns);
       if(turn.done&&!t.done){ tcEnd(turn.summary,turn.usage); setTimeout(()=>{ if(tc===t&&t.call) tcHangUp(); },6000); }   // after the goodbye is said

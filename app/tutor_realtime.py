@@ -102,7 +102,9 @@ def session(system: str, opening: str, turns: int, done: int, she: bool, keyword
             "output_modalities": ["audio"],
             "audio": {"input": {"transcription": {"model": TRANSCRIBE_MODEL, "language": "ar",
                                                   **({"prompt": prompt} if prompt else {})},
-                                "noise_reduction": {"type": "near_field"},
+                                # a phone on its speaker or a laptop: the microphone is far from the mouth; the
+                                # page says near_field when the microphone is a headset's
+                                "noise_reduction": {"type": "far_field"},
                                 # a beginner thinks before answering (#106): wait for the sentence to end
                                 "turn_detection": {"type": "semantic_vad", "eagerness": "low"}},
                       "output": {"voice": VOICES[bool(she)]}}}

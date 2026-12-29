@@ -54,13 +54,16 @@ def test_the_call_is_chatgpts_with_the_conversations_own_session_and_the_key_kep
         chat = start(c, scenario="l3").json()   # רובה: a woman's part
         d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
         assert d == {"engine": "openai", "client_secret": "ek_123", "calls_url": "https://api.openai.com/v1/realtime/calls",
-                     "model": "gpt-realtime-2.1", "chat_id": chat["id"], "since": 0, "turns": d["turns"], "turn": 0}
+                     "model": "gpt-realtime-2.1", "chat_id": chat["id"], "since": 0, "turns": d["turns"], "turn": 0,
+                     "transcription": d["transcription"]}
+        assert d["transcription"]["language"] == "ar" and d["transcription"]["prompt"].startswith("حوار قصير")
         assert d["turns"] >= 1
         ((url, auth, body),) = openai.seen
         s = body["session"]
         assert url.endswith("/realtime/client_secrets") and auth == "Bearer sk-test" and "sk-test" not in json.dumps(d)
         assert s["audio"]["output"]["voice"] == "marin" and s["audio"]["input"]["turn_detection"]["eagerness"] == "low"
         assert s["audio"]["input"]["transcription"]["language"] == "ar"
+        assert s["audio"]["input"]["noise_reduction"] == {"type": "far_field"}   # a phone on its speaker, a laptop
         # the recognizer is told what is being said, in words, with a few of the lesson's (not a bare list of words)
         assert s["audio"]["input"]["transcription"]["prompt"].startswith("حوار قصير بالعامية الفلسطينية")
         assert s["audio"]["input"]["transcription"]["prompt"].count("،") <= 11
@@ -201,6 +204,12 @@ def test_the_voice_says_back_what_it_heard_and_that_is_the_students_sentence_on_
         asked = json.dumps(live.messages[-3:-1], ensure_ascii=False)
         assert "انا بدّي كيس حليب" in asked and "اسحاق" not in asked and "«حلو! وين الدكّان؟»" in asked
         assert live.live[-1]["heard_by"] == "voice"
+        # the sentence alone, at once, for the screen: before the answer to it is shown
+        early = c.post(f"/api/tutor/live/{chat['id']}/heard", json={"said": "انا بدّي كيس حليب"}, headers=bearer("teacher"))
+        assert early.status_code == 200 and early.json()["heard"]   # the fake model's heard_tr
+        asked = c.app.state.tutor.client.calls[-1]
+        assert "Fill heard_tr only" in str(asked["system"]) and "«انا بدّي كيس حليب»" in str(asked["messages"])
+        assert c.post("/api/tutor/live/nope/heard", json={"said": "x"}, headers=bearer("teacher")).status_code == 410
         c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
                json={"said": "في البيت", "reply": "حلو!", "usage": USAGE})
         assert live.live[-1]["heard_by"] == "transcription" and "في البيت" in json.dumps(live.messages[-3:-1], ensure_ascii=False)

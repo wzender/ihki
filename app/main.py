@@ -4971,7 +4971,9 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 raise HTTPException(503, f"השיחה החיה לא התחילה: OpenAI ענה {e.status or ''} ({e})".replace("  ", " "))
             return {"engine": "openai", "client_secret": secret["value"], "calls_url": tutor_realtime.CALLS_URL,
                     "model": body_["model"], "chat_id": chat.id, "since": len(chat.live),
-                    "turns": tutor_turns_of(chat), "turn": chat.turns}
+                    "turns": tutor_turns_of(chat), "turn": chat.turns,
+                    # the page adds the partner's last question to the recognizer's prompt, turn by turn
+                    "transcription": body_["audio"]["input"]["transcription"]}
         key, voice = tutor_voice(bool(sc.get("she")))
         if not voice:
             raise HTTPException(503, "השיחה החיה צריכה קול: לא נבחר קול ליאללה נדבר (ELEVEN_LABS_TUTOR_VOICE_ID).")
@@ -4998,6 +5000,25 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             raise HTTPException(410, "השיחה הזו כבר לא פעילה")
         cost = sees_cost(user)
         return {"turns": [tutor_for_viewer(x, cost) for x in chat.live[since:]], "done": chat.done}
+
+    @app.post("/api/tutor/live/{chat_id}/heard", dependencies=[Depends(talks)])
+    def tutor_live_heard(chat_id: str, body: dict = Body(...), user: dict | None = Depends(signed_in)):
+        """The student's sentence of a ChatGPT call as the voice model said it back ({"said": Arabic}), in Hebrew
+        letters, at once: the page shows it before the answer to it. {"heard": the sentence}; the turn itself is
+        POST .../said's."""
+        if not chatgpt_talks(user):
+            raise HTTPException(403, "שיחה יומית עם רפיק פתוחה למנהלים בלבד")
+        t = tutor_for(user)
+        chat = t.get(chat_id, user["id"] if user else None)
+        if chat is None:
+            raise HTTPException(410, "השיחה הזו כבר לא פעילה")
+        said = " ".join(str(body.get("said") or "").split())[:MAX_TEXT]
+        if not said or chat.done:
+            return {"heard": ""}
+        try:
+            return {"heard": t.hebrew_of(chat, said)}
+        except (TutorUnavailable, TutorLimit):
+            return {"heard": ""}   # the turn's own writing shows it, a moment later
 
     @app.post("/api/tutor/live/{chat_id}/said", dependencies=[Depends(talks)])
     async def tutor_live_said(chat_id: str, tasks: BackgroundTasks, body: dict = Body(...),

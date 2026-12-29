@@ -437,10 +437,12 @@ OPEN = "(The student has opened the chat. Start the conversation: greet them and
 
 
 # what the screen alone needs of the tutor: how Arabic is written in Hebrew letters, and the answer's fields
-SCREEN_ONLY = """Arabic in Hebrew letters ("Hebrew letters" below) is written exactly as the course writes it, as in the lesson lines
+HEBREW_LETTERS = """Arabic in Hebrew letters ("Hebrew letters" below) is written exactly as the course writes it, as in the lesson lines
 below: pointed Hebrew; ח' for خ, ע' for غ, ג' for ج, דֿ (ד with a rafe above, no geresh: בֵּידַֿה, בֵּידֿ) for ض, ט' for ظ, ת' for ث; ح is ח, ع is ע, ص is צ, ط is ט,
 ق is ק; ة at the end of a word is ה, never א (חַארַה, סַיַّארַה); a hyphen before a pronoun suffix (אִסְמַ-כּ, חַאלֵ-כּ, עִנְד-י). A dagesh only in בּ and כּ (and the vowel וּ),
-never in any other letter: a doubled letter takes the shadda ّ after it (חַמّוּדִי, אֵ(ל)סّוּק, אַיّוּבּ), never a dagesh.
+never in any other letter: a doubled letter takes the shadda ّ after it (חַמّוּדִי, אֵ(ל)סّוּק, אַיّוּבּ), never a dagesh."""
+
+SCREEN_ONLY = HEBREW_LETTERS + """
 
 Every answer has these fields:
 - heard_tr: the student's last message exactly as you understood it, in Hebrew letters. Write what they said, mistakes
@@ -931,6 +933,17 @@ class Tutor:
             note += " This is the student's last sentence: write the summary."
         return self._finish(chat, text, self._answer(chat, last_turn(self.model, chat.messages + [
             {"role": "user", "content": text}], note)), last)
+
+    def hebrew_of(self, chat: Chat, said: str) -> str:
+        """A student's sentence of a voice call (Arabic, as the voice partner heard it) in Hebrew letters, at once,
+        for the screen: shown before the partner's answer is; the turn's own writing follows with annotate."""
+        system = ("You write spoken Palestinian Arabic in Hebrew letters for a learner's screen. " + HEBREW_LETTERS +
+                  "\n\nFill heard_tr only, with the sentence you are given exactly as it is, word for word, mistakes "
+                  "and all; leave every other field empty.")
+        data, usage = self._ask(system, [{"role": "user", "content": f"«{said}»"}])
+        chat.input_tokens += usage[0]
+        chat.output_tokens += usage[1]
+        return tidy_tr(hebrew_marks(str(data.get("heard_tr") or "").strip()))
 
     def annotate_opening(self, chat: Chat, said: str) -> dict:
         """The opening line of a ChatGPT call, which the voice partner wrote and said itself (`said`, Arabic): the

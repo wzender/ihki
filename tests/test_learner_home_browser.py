@@ -3322,9 +3322,11 @@ const real=window.fetch, said=[]; let offer=null;
 window.fetch=(url,opts={})=>{ const u=String(url);
   if(u.includes("/api/tutor/start")){ out.startBody=JSON.parse(opts.body); return Promise.resolve(new Response(JSON.stringify({id:"chat1",turns:10,left:null,message:null}),{status:200})); }
   if(u.endsWith("/api/tutor/live")){ out.liveBody=JSON.parse(opts.body); return Promise.resolve(new Response(JSON.stringify({engine:"openai",client_secret:"ek_1",
-    calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0,turns:4,turn:0}),{status:200})); }
+    calls_url:"https://openai.test/v1/realtime/calls",model:"gpt-realtime-2.1",chat_id:"chat1",since:0,turns:4,turn:0,
+    transcription:{model:"gpt-4o-transcribe",language:"ar",prompt:"حوار قصير."}}),{status:200})); }
   if(u.startsWith("https://openai.test/")){ offer={auth:opts.headers.Authorization,type:opts.headers["Content-Type"],sdp:opts.body};
     return Promise.resolve(new Response("v=0 answer",{status:201})); }
+  if(u.includes("/api/tutor/live/chat1/heard")){ heardAsked=JSON.parse(opts.body).said; return Promise.resolve(new Response('{"heard":"אַנַא מְנִיח"}',{status:200})); }
   if(u.includes("/api/tutor/live/chat1/said")){ said.push(JSON.parse(opts.body)); return Promise.resolve(new Response('{"turn":1}',{status:200})); }
   if(u.includes("/api/tutor/live/chat1")){ const since=+new URL(u,location.href).searchParams.get("since"), all=[];
     if(said.some(s=>s.opening)) all.push({opening:{ar:"مرحبا",tr:"מַרְחַבַּא",he:"שלום",words:[]},model:"claude-haiku-5-5"});
@@ -3336,7 +3338,7 @@ window.RTCPeerConnection=class{ constructor(){ this.connectionState="new"; }
   createDataChannel(name){ channel={name,sent:[],send(x){ this.sent.push(JSON.parse(x)); },close(){}}; return channel; }
   addTrack(){} async createOffer(){ return {type:"offer",sdp:"v=0 offer"}; } async setLocalDescription(){}
   async setRemoteDescription(a){ this.remote=a; setTimeout(()=>channel.onopen&&channel.onopen(),0); } close(){ closed++; } };
-navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
+navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}],getAudioTracks:()=>[{label:"Bluetooth Headset"}]});
 localStorage.setItem("ihki.tutorGender",JSON.stringify("m"));
 TUTOR_INFO={available:true,voice:true,stt:false,live:false,chatgpt:true,chatgpt_key:true,morning:true,cards:true,turns:10,left:null,scenarios:[]};
 showView("games"); await sleep(300);
@@ -3345,7 +3347,8 @@ let otherVoice=0; window.tcSay=()=>{ otherVoice++; return Promise.resolve(); };
 openTutorChat({id:"morning",lesson:"2",title:"שיחה יומית עם רפיק",who:"רפיק",ar:"رفيق",she:false,chatgpt:true});
 const btn=document.querySelector(".tc .tc-call");
 await until(()=>btn.textContent==="📵"&&channel&&channel.sent.length,5000);   // the call starts by itself
-out.offer=offer; out.channel=channel.name; out.first=channel.sent[0];
+out.offer=offer; out.channel=channel.name; out.first=channel.sent.find(m=>m.type==="response.create");
+out.headset=channel.sent[0];   // a headset's microphone: said before the call's first line
 out.before=document.querySelectorAll(".tc .tc-msg.in").length;   // ChatGPT opens: nothing is shown before it speaks
 const ev=m=>channel.onmessage({data:JSON.stringify(m)});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"مرحبا"}]}],usage:{a:1}}});   // ChatGPT's own opening
@@ -3365,6 +3368,13 @@ ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i2",tr
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"حلو"}]}],usage:{d:4}}});
 await until(()=>said.length===4,5000);
 out.late=said.slice(2).map(s=>[s.said,s.reply]);
+// ChatGPT says the student's words back: they are on the screen at once, before the turn is written
+const before=document.querySelectorAll(".tc-msg.out").length;
+ev({type:"response.created"}); ev({type:"response.output_audio_transcript.delta",delta:"قلت: انا "}); ev({type:"response.output_audio_transcript.delta",delta:"منيح. حلو"});
+await until(()=>document.querySelectorAll(".tc-msg.out").length===before+1,3000);
+out.early=[heardAsked,[...document.querySelectorAll(".tc-msg.out .heard")].pop().textContent];
+out.hints=channel.sent.filter(m=>m.type==="session.update"&&m.session.audio.input.transcription).map(m=>m.session.audio.input.transcription);
+ev({type:"error",error:{event_id:"ctx-2",message:"no"}}); out.hintErrorShown=!!document.querySelector(".tc .tc-sys.bad");
 // the call's own row: the bars and who speaks; nothing is typed in a voice call
 const box=document.querySelector(".tc .tc-rt"); out.row=!!box&&!!box.querySelector(".tc-orb-bars")&&document.querySelector(".tc .tc-type").hidden;
 ev({type:"input_audio_buffer.speech_started"}); out.listen=box.dataset.state;
@@ -3399,6 +3409,11 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
     # each answer goes with the very words it answered, even when their transcript comes after it (it waits)
     assert r["waited"] == 2 and r["late"] == [["منيح", "وانت؟"], ["في البيت", "حلو"]]
     assert r["row"] and r["listen"] == "listen" and r["think"] == "think" and r["speak"] == ["speak", "רפיק מדבר…"]
+    assert r["headset"]["session"]["audio"]["input"] == {"noise_reduction": {"type": "near_field"}}
+    # the recognizer hears each answer in the light of the question it answers; a hint refused does not stop the call
+    assert r["hints"][0] == {"model": "gpt-4o-transcribe", "language": "ar", "prompt": "حوار قصير. السؤال الأخير للطالب: مرحبا"}
+    assert r["hints"][-1]["prompt"].endswith("السؤال الأخير للطالب: حلو") and r["hintErrorShown"] is False
+    assert r["early"] == ["انا منيح", "אַנַא מְנִיח"]   # before ChatGPT's answer to it is written
     assert r["stillOn"] == "📵" and r["endedByItself"] == 1 and r["rowGone"]   # after its last sentence's goodbye
     assert r["closed"] == 1 and r["after"] == "📞"
 
