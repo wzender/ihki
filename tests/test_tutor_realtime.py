@@ -66,6 +66,10 @@ def test_the_call_is_chatgpts_with_the_conversations_own_session_and_the_key_kep
         assert s["audio"]["input"]["transcription"]["prompt"].count("،") <= 11
         assert "LIVE VOICE CALL" in s["instructions"] and chat["message"]["ar"] in s["instructions"].split("exactly this")[-1]
         assert "never ask them to repeat" in s["instructions"]
+        # the voice speaks the spoken Palestinian dialect only: said as a rule, with its words, verbs and sounds, and again at the end
+        voice = s["instructions"].split("LIVE VOICE CALL")[-1]
+        assert "SPOKEN PALESTINIAN DIALECT ONLY" in voice and "never ماذا" in voice and "never the bare form of the book" in voice
+        assert "no case endings" in voice and voice.rstrip().rsplit("Remember", 1)[-1].startswith(", in every sentence")
 
 
 def test_each_exchange_becomes_a_turn_written_by_the_tutor_and_its_cost_is_counted(openai):
