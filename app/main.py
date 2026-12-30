@@ -5001,29 +5001,11 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         cost = sees_cost(user)
         return {"turns": [tutor_for_viewer(x, cost) for x in chat.live[since:]], "done": chat.done}
 
-    @app.post("/api/tutor/live/{chat_id}/heard", dependencies=[Depends(talks)])
-    def tutor_live_heard(chat_id: str, body: dict = Body(...), user: dict | None = Depends(signed_in)):
-        """The student's sentence of a ChatGPT call as the voice model said it back ({"said": Arabic}), in Hebrew
-        letters, at once: the page shows it before the answer to it. {"heard": the sentence}; the turn itself is
-        POST .../said's."""
-        if not chatgpt_talks(user):
-            raise HTTPException(403, "שיחה יומית עם רפיק פתוחה למנהלים בלבד")
-        t = tutor_for(user)
-        chat = t.get(chat_id, user["id"] if user else None)
-        if chat is None:
-            raise HTTPException(410, "השיחה הזו כבר לא פעילה")
-        said = " ".join(str(body.get("said") or "").split())[:MAX_TEXT]
-        if not said or chat.done:
-            return {"heard": ""}
-        try:
-            return {"heard": t.hebrew_of(chat, said)}
-        except (TutorUnavailable, TutorLimit):
-            return {"heard": ""}   # the turn's own writing shows it, a moment later
-
     @app.post("/api/tutor/live/{chat_id}/said", dependencies=[Depends(talks)])
     async def tutor_live_said(chat_id: str, tasks: BackgroundTasks, body: dict = Body(...),
                               user: dict | None = Depends(signed_in)):
-        """A turn of a ChatGPT call (tutor_realtime.py): {"said": the student's words as OpenAI heard them, "reply": what
+        """A turn of a ChatGPT call (tutor_realtime.py): {"said": the student's words as OpenAI heard them ("heard_by": "voice" when the voice model itself wrote
+        them down, with that request's "heard_usage"), "reply": what
         the voice model said in answer, "usage": its response.done usage}. The tutor writes the rest of the turn, which
         the page then fetches with the call's other turns (GET /api/tutor/live/{id}). {"turn": its number} or 409 once
         the conversation has ended."""
@@ -5042,6 +5024,10 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 chat.rt_model = tutor_realtime.model()   # the server's own: the session was made with it
                 for kind, n in tutor_realtime.tokens(usage).items():
                     chat.rt_tokens[kind] = chat.rt_tokens.get(kind, 0) + n
+                if body.get("heard_usage"):   # the voice model wrote down what it heard: that costs too
+                    chat.rt_cost += tutor_realtime.cost(body["heard_usage"], str(body.get("model") or ""))
+                    for kind, n in tutor_realtime.tokens(body["heard_usage"]).items():
+                        chat.rt_tokens[kind] = chat.rt_tokens.get(kind, 0) + n
                 if chat.done:
                     return None
                 if opening and reply and not any(m.get("from") == "tutor" for m in chat.log):
@@ -5053,12 +5039,10 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                     return chat.turns
                 if not reply or opening:   # nothing said in answer: only its cost counts
                     return chat.turns
-                # the voice model says back what it heard before it answers: its own hearing is the student's sentence
-                # on the screen (the separate transcription only where it did not say it back)
-                echo, answer = tutor_realtime.heard(reply)
                 try:   # an answer to words the machine did not write down is a turn too: the call must end
-                    turn = t.annotate(chat, echo or said, answer or reply)
-                    chat.live.append({**turn, "heard_by": "voice" if echo else "transcription"})
+                    turn = t.annotate(chat, said, reply)
+                    # whose hearing `said` is: the voice model's own (asked for in writing), or the transcription's
+                    chat.live.append({**turn, "heard_by": "voice" if body.get("heard_by") == "voice" else "transcription"})
                 except TutorUnavailable as e:
                     record_failure(app.state.auth, "model")
                     chat.live.append({"error": str(e), "said": said})

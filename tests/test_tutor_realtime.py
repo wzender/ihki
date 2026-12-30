@@ -190,26 +190,22 @@ def test_a_voice_calls_instructions_are_arabic_only_and_bounded_for_a_long_cours
         assert "heard_tr:" not in openai.seen[-1][2]["session"]["instructions"]
 
 
-def test_the_voice_says_back_what_it_heard_and_that_is_the_students_sentence_on_the_screen(openai):
-    assert tutor_realtime.heard("قلت: انا بدّي كيس حليب. حلو! وين الدكّان؟") == ("انا بدّي كيس حليب", "حلو! وين الدكّان؟")
-    assert tutor_realtime.heard("انتَ قلت، في البيت؟ اه!") == ("في البيت", "اه!")
-    assert tutor_realtime.heard("حلو! وين الدكّان؟") == ("", "حلو! وين الدكّان؟")   # it did not say them back
+def test_the_students_sentence_is_the_voice_models_own_hearing_when_it_wrote_it_down(openai):
+    """ChatGPT does not say the student's words back: the page asks it to write them down, silently, and sends them
+    as the turn's `said`; where it did not, `said` is the transcription's."""
     with client(TutorAuth(), FakeClient()) as c:
         chat = start(c).json()
         c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher"))
-        assert "SAY BACK WHAT YOU HEARD, FIRST, EVERY TIME" in openai.seen[-1][2]["session"]["instructions"]
+        rules = openai.seen[-1][2]["session"]["instructions"]
+        assert "SAY BACK" not in rules and "قلت" not in rules
         c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
-               json={"said": "انا بد اسحاق عاليد", "reply": "قلت: انا بدّي كيس حليب. حلو! وين الدكّان؟", "usage": USAGE})
+               json={"said": "انا بدّي كيس حليب", "reply": "قلت لك: حلو! وين الدكّان؟", "usage": USAGE,
+                     "heard_by": "voice", "heard_usage": USAGE})
         live = c.app.state.tutor.get_any(chat["id"])
         asked = json.dumps(live.messages[-3:-1], ensure_ascii=False)
-        assert "انا بدّي كيس حليب" in asked and "اسحاق" not in asked and "«حلو! وين الدكّان؟»" in asked
+        assert "انا بدّي كيس حليب" in asked and "«قلت لك: حلو! وين الدكّان؟»" in asked   # the answer whole, as said
         assert live.live[-1]["heard_by"] == "voice"
-        # the sentence alone, at once, for the screen: before the answer to it is shown
-        early = c.post(f"/api/tutor/live/{chat['id']}/heard", json={"said": "انا بدّي كيس حليب"}, headers=bearer("teacher"))
-        assert early.status_code == 200 and early.json()["heard"]   # the fake model's heard_tr
-        asked = c.app.state.tutor.client.calls[-1]
-        assert "Fill heard_tr only" in str(asked["system"]) and "«انا بدّي كيس حليب»" in str(asked["messages"])
-        assert c.post("/api/tutor/live/nope/heard", json={"said": "x"}, headers=bearer("teacher")).status_code == 410
+        assert live.rt_tokens == {k: 2 * v for k, v in tutor_realtime.tokens(USAGE).items()}   # both requests cost
         c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
                json={"said": "في البيت", "reply": "حلو!", "usage": USAGE})
-        assert live.live[-1]["heard_by"] == "transcription" and "في البيت" in json.dumps(live.messages[-3:-1], ensure_ascii=False)
+        assert live.live[-1]["heard_by"] == "transcription"

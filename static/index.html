@@ -2122,6 +2122,11 @@ body:not(.home) .pl-go,body[data-view] .pl-go,body.manage .pl-go,body:not(.home)
 html[data-look=new] body.home:not([data-view]):not(.manage) .brand{display:none}
 html[data-look=new] #nav button[aria-current=page]{background:var(--olive-deep);color:var(--on-olive)}
 html[data-look=new] #today .path-stats{box-shadow:0 3px 0 color-mix(in srgb,var(--olive) 22%,var(--line))}
+.pick-lesson-dlg{width:min(92vw,380px);padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
+.pick-lesson-dlg::backdrop{background:rgba(0,0,0,.45)}
+.pick-lesson{display:flex;flex-direction:column;gap:14px}.pick-lesson h3{margin:0;font:400 21px/1.2 var(--f-display)}
+.pick-lesson select{min-height:48px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:600 17px/1.2 var(--f-body)}
+.pick-lesson-row{display:flex;gap:8px}.pick-lesson-row .btn{flex:1;justify-content:center}
 /* Opening screen: its fixed top padding prevents late auth controls from shifting the logo. */
 #logo-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:28px;box-sizing:border-box;padding:clamp(36px,14vh,120px) 16px 24px;overflow:auto;background:white;transition:opacity .65s ease,visibility .65s ease}
 #logo-splash.done{opacity:0;visibility:hidden;pointer-events:none}
@@ -4172,10 +4177,30 @@ async function drawMorningCard(page,lesson){
    word (tcOpenAiCall); the tutor writes each turn on screen as in the daily talk. */
 async function openChatGptTalk(){
   if(!TUTOR_INFO.chatgpt_key){ alert("שיחה יומית עם רפיק צריכה מפתח OpenAI: שומרים אותו בניהול ← ניטור ← \"מפתחות API ומודל\"."); return; }
-  const lesson=(ALL_CATS.find(c=>c.id===cat)||{}).lesson??(focusOn()?(homeLesson().l||{}).id:undefined);
+  // the managers try it on any lesson: they choose (first: the one last chosen here, else the topic or the class's)
+  const lesson=await pickTalkLesson(store.get("ihki.rafiqLesson",null)??(ALL_CATS.find(c=>c.id===cat)||{}).lesson??(focusOn()?(homeLesson().l||{}).id:undefined));
+  if(lesson===null) return;
   let d; try{ const r=await api("/api/tutor/morning"+(lesson?"?lesson="+encodeURIComponent(lesson):"")); if(!r.ok) throw 0; d=await r.json(); }
   catch{ alert("השיחה לא נפתחה. נסו שוב."); return; }
   openTutorChat({id:"morning",lesson:d.lesson,title:"שיחה יומית עם רפיק",desc:"",who:"רפיק",ar:"رفيق",she:false,morning:{...d,who:"רפיק",ar:"رفيق",she:false},chatgpt:true});
+}
+function pickTalkLesson(first){   // the lesson a talk is about, of every written lesson, stage by stage; null: cancelled
+  const ready=LESSONS.filter(l=>!l.soon);
+  if(ready.length<2) return Promise.resolve(first||(ready[0]||{}).id||"");
+  return new Promise(done=>{
+    const dlg=document.createElement("dialog"), form=mark("pick-lesson","","form"), sel=document.createElement("select"); dlg.className="pick-lesson-dlg"; form.method="dialog";
+    sel.setAttribute("aria-label","השיעור של השיחה"); let group=null, level=null;
+    for(const l of ready){
+      if(l.level!==level||!group){ level=l.level; group=document.createElement("optgroup"); group.label=levelOf(l).name||"שיעורים"; sel.append(group); }
+      const o=document.createElement("option"); o.value=l.id; o.textContent=l.name; group.append(o);
+    }
+    if(ready.some(l=>l.id===first)) sel.value=first;
+    const go=mark("btn primary","מתחילים","button"), no=mark("btn","ביטול","button"), row=mark("pick-lesson-row",""); go.type=no.type="button";
+    row.append(go,no); form.append(mark("","על איזה שיעור מדברים?","h3"),sel,row); dlg.append(form); document.body.append(dlg);
+    const finish=v=>{ if(!dlg.isConnected) return; dlg.close(); dlg.remove(); if(v) store.set("ihki.rafiqLesson",v); done(v); };
+    go.onclick=()=>finish(sel.value); no.onclick=()=>finish(null); dlg.oncancel=()=>finish(null); form.onsubmit=e=>{ e.preventDefault(); finish(sel.value); };
+    dlg.showModal();
+  });
 }
 function lessonStarted(id){   // a sentence of the lesson has been said (a teacher has every lesson open)
   // every scenario: a manager, a class's own teacher, or an account given tutor.all_scenarios (its own exception)
@@ -4677,13 +4702,7 @@ async function tcOpenAiCall(d,t,btn){
   const pc=new RTCPeerConnection(), out=new Audio(); out.autoplay=true;
   let mic=null, first=true, lastItem=null, chain=Promise.resolve(), timer=0;
   const heardOf={}, used=new Set(), queue=[];   // each answer waits for the transcript of the very words it answered
-  let meter=null, box=null, answered=0, closing=false, bye=0, saying="", shown=false;
-  // the student's sentence goes on the screen as soon as ChatGPT has said it back, before its answer to it: the
-  // turn's own writing (POST .../said) then fills the same message
-  const ECHO=/^\s*(?:انت.?\s+)?قلت.?\s*[:،,\-]?\s*(.+?)\s*[.!؟?…]/s;
-  const early=text=>{ if(first||shown) return; const m=ECHO.exec(text); if(!m||!m[1].replace(/[\s.]/g,"")) return; shown=true;
-    api(`/api/tutor/live/${encodeURIComponent(d.chat_id)}/heard`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({said:m[1]})})
-      .then(r=>r.ok?r.json():{}).then(x=>{ if(tc!==t||!x.heard) return; const b=tcStudent(); setTr(b.querySelector(".heard"),x.heard); (t.early=t.early||[]).push(b); }).catch(()=>{}); };
+  let meter=null, box=null, answered=0, closing=false, bye=0;
   const end=()=>{ clearTimeout(timer); clearTimeout(bye); if(meter) meter(); try{ dc.close(); }catch{} try{ pc.close(); }catch{}
     if(mic) mic.getTracks().forEach(x=>x.stop()); out.srcObject=null;
     if(box){ box.remove(); box=null; } if(tc===t){ t.type.hidden=false; } };
@@ -4692,16 +4711,17 @@ async function tcOpenAiCall(d,t,btn){
   const left=d.turns?Math.max(1,d.turns-(d.turn||0)):Infinity;   // the student's sentences this call still has
   const hangUp=()=>{ if(tc===t&&t.call) tcHangUp(); };
   const post=(said,w)=>{ chain=chain.then(()=>api(`/api/tutor/live/${encodeURIComponent(d.chat_id)}/said`,{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify({said,reply:w.reply,usage:w.usage,model:d.model,...(w.opening?{opening:true}:{})})}))
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({said,reply:w.reply,usage:w.usage,model:d.model,...(w.opening?{opening:true}:{}),...(w.voice!=null?{heard_by:"voice",heard_usage:w.heardUsage}:{})})}))
     .then(r=>{ if(tc!==t) return;
       if(r&&r.status===410){ tcNote("השיחה נותקה (השרת התעדכן באמצע). פתחו שיחה חדשה.","bad"); t.done=true; return hangUp(); }
       tcCallPull(); if(r&&r.status===409) hangUp(); }).catch(()=>{}); };   // in order: the turns stay as they were said
   const pump=(late=false)=>{   // the answers whose student's words are known go, in order; a lost transcript waits 20 s at most
     clearTimeout(timer);
     while(queue.length){
-      const w=queue[0], known=!w.item||w.item in heardOf;
+      // the student's words: as ChatGPT itself wrote them down, or else (it did not) as the transcription heard them
+      const w=queue[0], known=!w.item||w.voice!=null||(w.noVoice&&w.item in heardOf);
       if(!known&&!late){ timer=setTimeout(()=>pump(true),20000); return; }
-      queue.shift(); late=false; post(w.item?(heardOf[w.item]||""):"",w);
+      queue.shift(); late=false; post(w.item?(w.voice??heardOf[w.item]??""):"",w);
     }
   };
   pc.ontrack=e=>{ out.srcObject=e.streams[0]; };
@@ -4709,7 +4729,7 @@ async function tcOpenAiCall(d,t,btn){
   // what the recognizer is told, turn by turn: the partner's last question, so the answer is heard in its light
   let ctx=0; const tell=input=>{ try{ dc.send(JSON.stringify({type:"session.update",event_id:`ctx-${++ctx}`,session:{type:"realtime",audio:{input}}})); }catch{} };
   const context=reply=>{ const base=d.transcription; if(!base||!reply) return;
-    const asked=reply.replace(/^\s*(?:انت.?\s+)?قلت.?\s*[:،,\-]?\s*.+?[.!؟?…]+\s*/s,"").slice(-200).trim();   // without what it said back
+    const asked=reply.slice(-200).trim();
     if(asked) tell({transcription:{...base,prompt:`${base.prompt||""} السؤال الأخير للطالب: ${asked}`.trim()}}); };
   dc.onopen=()=>{
     // a headset's microphone is by the mouth; a phone on its speaker or a laptop is not (the session's default)
@@ -4726,16 +4746,30 @@ async function tcOpenAiCall(d,t,btn){
     else if(m.type==="output_audio_buffer.stopped"){ state("listen"); if(closing){ clearTimeout(bye); bye=setTimeout(hangUp,1500); } }   // the goodbye was said
     else if(m.type==="conversation.item.input_audio_transcription.completed"||m.type==="conversation.item.input_audio_transcription.failed"){
       heardOf[m.item_id||lastItem||"?"]=m.transcript||""; pump(); }
-    else if(m.type==="response.created"){ saying=""; shown=false; }
-    else if(m.type==="response.output_audio_transcript.delta"||m.type==="response.audio_transcript.delta"){ saying+=m.delta||""; early(saying); }
     else if(m.type==="response.done"){
-      const r=m.response||{}, reply=(r.output||[]).flatMap(o=>o.content||[]).map(c=>c.transcript||c.text||"").join(" ").trim();
+      const r=m.response||{};
+      if(r.metadata&&r.metadata.kind==="heard"){   // what ChatGPT heard, in writing (asked for below): not an answer
+        const w=queue.find(x=>x.item===r.metadata.item), text=(r.output||[]).flatMap(o=>o.content||[]).map(c=>c.text||c.transcript||"").join(" ").trim();
+        if(w){ if(text&&r.status!=="failed"&&r.status!=="cancelled"){ w.voice=text; w.heardUsage=r.usage; } else w.noVoice=true; pump(); }
+        return;
+      }
+      const reply=(r.output||[]).flatMap(o=>o.content||[]).map(c=>c.transcript||c.text||"").join(" ").trim();
       const item=first||!lastItem||used.has(lastItem)?null:lastItem; if(item) used.add(item);
-      queue.push({reply,usage:r.usage,opening:first,item}); first=false; pump(); context(reply);
+      const w={reply,usage:r.usage,opening:first,item}; queue.push(w); first=false;
+      if(item){   // ChatGPT heard the student itself: it writes their words down, silently, beside the conversation
+        try{ dc.send(JSON.stringify({type:"response.create",event_id:`heard-${item}`,response:{conversation:"none",output_modalities:["text"],
+          metadata:{kind:"heard",item},input:[{type:"item_reference",id:item}],
+          instructions:"Write down the student's spoken message exactly as it was said, in Arabic script (spoken Palestinian Arabic; a Hebrew word in Hebrew letters), word for word, mistakes and all. Output the transcript only: no answer, no comment, no quotation marks."}})); }
+        catch{ w.noVoice=true; }
+        setTimeout(()=>{ if(w.voice==null&&!w.noVoice){ w.noVoice=true; pump(); } },8000);
+      }
+      pump(); context(reply);
       // the call ends with its last sentence, whatever the server made of it: after the goodbye is said (20 s at most)
       if(item&&++answered>=left&&!closing){ closing=true; bye=setTimeout(hangUp,20000); }
     }
     else if(m.type==="error"&&m.error&&/^ctx-/.test(m.error.event_id||"")){}   // a hint the session did not take: the call goes on
+    else if(m.type==="error"&&m.error&&/^heard-/.test(m.error.event_id||"")){   // it would not write them down: the transcription's
+      const w=queue.find(x=>`heard-${x.item}`===m.error.event_id); if(w){ w.noVoice=true; pump(); } }
     else if(m.type==="error"&&m.error) tcNote(`השיחה החיה: ${m.error.message||m.error.code||"שגיאה"}`,"bad trial");
   };
   try{
@@ -4774,9 +4808,8 @@ async function tcCallPull(){   // the call's turns the page has not shown yet
       t.since=(t.since||0)+1;
       if(turn.error){ tcNote(turn.said?`${turn.error} (${turn.said})`:turn.error,"bad"); continue; }
       if(turn.opening){ tcTutor({...turn.opening,model:turn.model,live:`ChatGPT (${t.rtModel||"realtime"})`}); continue; }   // ChatGPT's own opening
-      const mine=t.early&&t.early.shift()||tcStudent(), gpt=t.s.chatgpt; t.log.append(mine);   // its place: after the turns before it
-      setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
-      tcEngine(mine,"🎙️ זיהוי: "+(gpt?(turn.heard_by==="transcription"?"התמלול של OpenAI (gpt-4o-transcribe)":`ChatGPT (${t.rtModel||"realtime"}), כפי שחזר על דבריכם`):"ElevenLabs (שיחה חיה)"));
+      const mine=tcStudent(), gpt=t.s.chatgpt; setTr(mine.querySelector(".heard"),turn.heard); if(turn.fix) tcFix(mine,turn.fix);
+      tcEngine(mine,"🎙️ זיהוי: "+(gpt?(turn.heard_by==="transcription"?"התמלול של OpenAI (gpt-4o-transcribe)":`ChatGPT (${t.rtModel||"realtime"})`):"ElevenLabs (שיחה חיה)"));
       tcTutor({...turn.reply,fix:turn.fix,model:turn.model,live:gpt?`ChatGPT (${t.rtModel||"realtime"})`:"ElevenLabs (שיחה חיה)"}); tcCount(turn.turn,turn.turns);
       if(turn.done&&!t.done){ tcEnd(turn.summary,turn.usage); setTimeout(()=>{ if(tc===t&&t.call) tcHangUp(); },6000); }   // after the goodbye is said
     }

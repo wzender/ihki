@@ -3112,6 +3112,32 @@ out.say=await one(say); out.base=vadFor(say).endSilence;
 """
 
 
+RAFIQ_LESSON = """
+await sleep(1500);
+const askedFor=[], realFetch=window.fetch;
+window.fetch=(url,opts={})=>{ const u=String(url); if(u.includes("/api/tutor/morning")){ askedFor.push(decodeURIComponent(u.split("lesson=")[1]||"")); return Promise.resolve(new Response("{}",{status:500})); } return realFetch(url,opts); };
+window.alert=()=>{};
+TUTOR_INFO={available:true,voice:true,chatgpt:true,chatgpt_key:true,morning:true,cards:true,turns:10,left:null,scenarios:[]};
+const lastOne=LESSONS.filter(l=>!l.soon).pop();
+const talk1=openChatGptTalk(); await sleep(200);
+const dlg1=document.querySelector(".pick-lesson-dlg"), sel1=dlg1.querySelector("select");
+out.groups=[...sel1.querySelectorAll("optgroup")].map(g=>g.label); out.options=sel1.options.length; out.ready=LESSONS.filter(l=>!l.soon).length;
+out.buttons=[...dlg1.querySelectorAll(".btn")].map(b=>b.textContent);
+sel1.value=lastOne.id; dlg1.querySelector(".btn.primary").click(); await talk1;
+out.asked=[askedFor[0],lastOne.id]; out.kept=JSON.parse(localStorage.getItem("ihki.rafiqLesson"));
+const talk2=openChatGptTalk(); await sleep(200);
+const dlg2=document.querySelector(".pick-lesson-dlg"); out.remembered=dlg2.querySelector("select").value;
+[...dlg2.querySelectorAll(".btn")].pop().click(); await talk2; out.cancelled=askedFor.length; out.gone=!document.querySelector(".pick-lesson-dlg");
+"""
+
+
+def test_a_manager_chooses_the_lesson_of_a_talk_with_rafiq(site):
+    """Any written lesson of any stage, not only the one of the last topic or the class."""
+    r = site("dana@x.com", RAFIQ_LESSON)
+    assert r["groups"] and r["options"] == r["ready"] and r["asked"][0] == r["asked"][1] == r["kept"]
+    assert r["remembered"] == r["kept"] and r["cancelled"] == 1 and r["gone"] and r["buttons"] == ["מתחילים", "ביטול"]
+
+
 def test_an_answer_said_from_memory_gets_a_pause_to_think_before_the_recording_ends(site):
     """A short answer to a Hebrew prompt: two seconds of silence end the recording, not one (the student thinks
     between words)."""
@@ -3346,7 +3372,6 @@ window.fetch=(url,opts={})=>{ const u=String(url);
     transcription:{model:"gpt-4o-transcribe",language:"ar",prompt:"حوار قصير."}}),{status:200})); }
   if(u.startsWith("https://openai.test/")){ offer={auth:opts.headers.Authorization,type:opts.headers["Content-Type"],sdp:opts.body};
     return Promise.resolve(new Response("v=0 answer",{status:201})); }
-  if(u.includes("/api/tutor/live/chat1/heard")){ heardAsked=JSON.parse(opts.body).said; return Promise.resolve(new Response('{"heard":"אַנַא מְנִיח"}',{status:200})); }
   if(u.includes("/api/tutor/live/chat1/said")){ said.push(JSON.parse(opts.body)); return Promise.resolve(new Response('{"turn":1}',{status:200})); }
   if(u.includes("/api/tutor/live/chat1")){ const since=+new URL(u,location.href).searchParams.get("since"), all=[];
     if(said.some(s=>s.opening)) all.push({opening:{ar:"مرحبا",tr:"מַרְחַבַּא",he:"שלום",words:[]},model:"claude-haiku-5-5"});
@@ -3377,22 +3402,22 @@ out.openingTr=document.querySelector(".tc .tc-msg.in .tr")?.textContent; out.ope
 ev({type:"input_audio_buffer.committed",item_id:"i1"});
 ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i1",transcript:"انا مبسوط"});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"تمام"}]}],usage:{b:2}}});
+// ChatGPT is asked to write down what it heard, silently; its own hearing is the student's sentence, not the transcription's
+out.heardAsk=channel.sent.find(m=>m.event_id==="heard-i1");
+ev({type:"response.done",response:{metadata:{kind:"heard",item:"i1"},status:"completed",output:[{content:[{type:"output_text",text:"انا مبسوط كتير"}]}],usage:{h:1}}});
 await until(()=>document.querySelector(".tc .tc-msg.out .heard")?.textContent,5000);
 // a transcript that comes after the answer: the answer waits for it, and the next words are not mixed with it
 ev({type:"input_audio_buffer.committed",item_id:"i2"});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"وانت؟"}]}],usage:{c:3}}});
-await sleep(100); out.waited=said.length;
+ev({type:"error",error:{event_id:"heard-i2",message:"no"}});   // it would not write them down: the transcription's words
+await sleep(100); out.waited=said.length; out.heardErrorShown=!!document.querySelector(".tc .tc-sys.bad");
 ev({type:"input_audio_buffer.committed",item_id:"i3"});
 ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i3",transcript:"في البيت"});
 ev({type:"conversation.item.input_audio_transcription.completed",item_id:"i2",transcript:"منيح"});
 ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"حلو"}]}],usage:{d:4}}});
+ev({type:"response.done",response:{metadata:{kind:"heard",item:"i3"},status:"failed",output:[]}});
 await until(()=>said.length===4,5000);
 out.late=said.slice(2).map(s=>[s.said,s.reply]);
-// ChatGPT says the student's words back: they are on the screen at once, before the turn is written
-const before=document.querySelectorAll(".tc-msg.out").length;
-ev({type:"response.created"}); ev({type:"response.output_audio_transcript.delta",delta:"قلت: انا "}); ev({type:"response.output_audio_transcript.delta",delta:"منيح. حلو"});
-await until(()=>document.querySelectorAll(".tc-msg.out").length===before+1,3000);
-out.early=[heardAsked,[...document.querySelectorAll(".tc-msg.out .heard")].pop().textContent];
 out.hints=channel.sent.filter(m=>m.type==="session.update"&&m.session.audio.input.transcription).map(m=>m.session.audio.input.transcription);
 ev({type:"error",error:{event_id:"ctx-2",message:"no"}}); out.hintErrorShown=!!document.querySelector(".tc .tc-sys.bad");
 // the call's own row: the bars and who speaks; nothing is typed in a voice call
@@ -3424,7 +3449,11 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
     assert r["startBody"]["partner"] == "rafiq" and r["before"] == 0   # ChatGPT writes and says the opening itself
     assert r["openingEngine"] == "🔊 ChatGPT (gpt-realtime-2.1) · ✍️ תעתיק ותרגום: claude-haiku-5-5"   # a manager's engine line
     assert r["said"] == [{"said": "", "reply": "مرحبا", "usage": {"a": 1}, "model": "gpt-realtime-2.1", "opening": True},
-                         {"said": "انا مبسوط", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1"}]
+                         {"said": "انا مبسوط كتير", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1",
+                          "heard_by": "voice", "heard_usage": {"h": 1}}]
+    ask = r["heardAsk"]["response"]   # beside the conversation, text only, on the student's own audio
+    assert ask["conversation"] == "none" and ask["output_modalities"] == ["text"] and ask["input"] == [{"type": "item_reference", "id": "i1"}]
+    assert ask["metadata"] == {"kind": "heard", "item": "i1"} and "exactly as it was said" in ask["instructions"] and not r["heardErrorShown"]
     assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False
     # each answer goes with the very words it answered, even when their transcript comes after it (it waits)
     assert r["waited"] == 2 and r["late"] == [["منيح", "وانت؟"], ["في البيت", "حلو"]]
@@ -3433,7 +3462,6 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
     # the recognizer hears each answer in the light of the question it answers; a hint refused does not stop the call
     assert r["hints"][0] == {"model": "gpt-4o-transcribe", "language": "ar", "prompt": "حوار قصير. السؤال الأخير للطالب: مرحبا"}
     assert r["hints"][-1]["prompt"].endswith("السؤال الأخير للطالب: حلو") and r["hintErrorShown"] is False
-    assert r["early"] == ["انا منيح", "אַנַא מְנִיח"]   # before ChatGPT's answer to it is written
     assert r["stillOn"] == "📵" and r["endedByItself"] == 1 and r["rowGone"]   # after its last sentence's goodbye
     assert r["closed"] == 1 and r["after"] == "📞"
 

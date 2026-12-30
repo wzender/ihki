@@ -66,11 +66,6 @@ ask yourself how it is said in the street in Jerusalem or Haifa, and say that:
 The words above are examples of the rule, not its limit: whatever you say, say it as the dialect does. The word lists
 above are in the dialect already: say their words as they are written there.
 
-SAY BACK WHAT YOU HEARD, FIRST, EVERY TIME: begin each answer to the student with the word قلت and then their sentence
-exactly as you heard it, word for word, mistakes and all, changing and adding nothing ("قلت: انا بدّي كيس حليب."), end it
-with a full stop, and only then give your answer. This is how the app knows what you heard: never skip it, never
-shorten it, never mend it. If you heard nothing clear, say "قلت: ..." with what little you caught, then ask again kindly.
-
 The call lasts {left} more sentence{"s" if left != 1 else ""} of the student. After their last one, answer it and say goodbye
 warmly in one sentence, and ask nothing more.
 
@@ -79,18 +74,6 @@ Remember, in every sentence to the very last: the spoken Palestinian dialect onl
 {f"Begin the call by saying exactly this, and nothing else: {opening}" if opening else
  "Begin the call yourself, now: a short greeting for the time of day, your name, and your first question, as the rules "
  "above say (one light question that opens a small situation, in words the student knows)."}"""
-
-
-_ECHO = re.compile(r"^\s*(?:انت[َِ]?\s+)?قلت[َِ]?\s*[:،,\-]?\s*(.+?)\s*[.!؟?…]+\s*(.*)$", re.S)
-
-
-def heard(reply: str) -> tuple[str, str]:
-    """The answer's opening "قلت: ..." (the student's words as the voice model heard them) and the rest of the answer;
-    ("", reply) when it did not say them back."""
-    m = _ECHO.match(reply or "")
-    if not m or not m.group(1).strip(" ."):
-        return "", (reply or "").strip()
-    return m.group(1).strip(), m.group(2).strip()
 
 
 def session(system: str, opening: str, turns: int, done: int, she: bool, keywords: list[str]) -> dict:
