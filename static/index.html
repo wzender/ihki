@@ -7523,7 +7523,7 @@ const finishRec=out=>{ const f=recDone; recDone=null; if(f) f(out); };
 // the student first reads the new sentence. The server scores MAX_SECONDS at most (scorer.py).
 // endSilence: the quiet that ends the recording. A sentence translated from Hebrew to Arabic (endSilenceTranslate) gets
 // more: the student stops between the words to recall the next one, and that is not the end of the answer.
-const VAD={frame:50, startFrames:3, endSilence:1000, endSilenceTranslate:2500, noSpeech:12000, noSpeechAuto:20000, maxSpeech:10000, minLevel:.012, ratio:3};
+const VAD={frame:50, startFrames:3, endSilence:1000, endSilenceTranslate:2500, endSilenceThink:2000, noSpeech:12000, noSpeechAuto:20000, maxSpeech:10000, minLevel:.012, ratio:3};
 // a long sentence gets the time it takes to say: 1.2 s a word (a learner reads slowly), and longer pauses between its
 // words before the recording ends (reading the next word is not the end of the sentence)
 function vadFor(p){
@@ -7618,7 +7618,9 @@ async function startRec(auto){   // auto: started by the page for the sentence o
   if(rec&&rec.state==="recording"){ rec.stop(); return; }
   if(starting) return;
   starting=true;
-  const id=cur.id, translating=silentFits(cur);   // Hebrew on the card, the answer in Arabic: pauses to think are part of it
+  // Hebrew on the card, the answer in Arabic: pauses to think are part of it, in every topic that is not read off the
+  // card (a topic of whole sentences to translate gets the longest)
+  const id=cur.id, translating=silentFits(cur), thinking=!cur.read;
   let stream;
   try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}); }
   catch(e){ starting=false; $("status").textContent=micFail(e,auto); finishRec({kind:"nomic"}); return; }
@@ -7640,7 +7642,7 @@ async function startRec(auto){   // auto: started by the page for the sentence o
     stopTimer=setTimeout(()=>rec.state==="recording"&&rec.stop(),longest);
     recStartedAt=Date.now();
     if(holdStopWhenReady){ holdStopWhenReady=false; setTimeout(holdRelease,0); }
-    vad=startVad(stream, spoke=>{ if(holding) return; heardSpeech=spoke; if(rec.state==="recording") rec.stop(); }, manual?longest:noSpeech, manual?1e9:Math.max(fit.endSilence,translating?VAD.endSilenceTranslate:0));
+    vad=startVad(stream, spoke=>{ if(holding) return; heardSpeech=spoke; if(rec.state==="recording") rec.stop(); }, manual?longest:noSpeech, manual?1e9:Math.max(fit.endSilence,translating?VAD.endSilenceTranslate:thinking?VAD.endSilenceThink:0));
     $("status").textContent=holding?"מקליט… עזבו כדי לסיים":manual?"מקליט… דברו, ולחצו על המיקרופון כשתסיימו":vad?"מקליט… דברו, ההקלטה תיעצר לבד (או לחצו לסיום)":"מקליט… לחצו שוב לסיום";
   };
   rec.onstop=async()=>{

@@ -3099,6 +3099,26 @@ out.vad=vadArgs; out.status=$("status").textContent;
 """
 
 
+THINKING_PAUSE = """
+await sleep(1500);
+let vadArgs=null; startVad=(stream,onEnd,noSpeech,endSilence)=>{ vadArgs=[noSpeech,endSilence]; return {stop(){}}; };
+navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
+window.MediaRecorder=function(){ this.state="inactive"; this.mimeType="audio/webm"; this.start=()=>{ this.state="recording"; setTimeout(()=>this.onstart&&this.onstart(),0); }; this.stop=()=>{ this.state="inactive"; if(this.onstop) this.onstop(); }; };
+MediaRecorder.isTypeSupported=()=>true;
+const plain=c=>!c.story&&!c.learn&&!c.match&&!c.write&&!c.text&&!c.name.match(WAY);
+const one=async p=>{ pickCat(p.cat); await sleep(300); cur=p; vadArgs=null; recCancel=true; $("mic").click(); await sleep(300); const a=vadArgs; recCancel=true; rec.stop(); await sleep(100); return a&&a[1]; };
+const say=PHRASES.find(p=>p.listed!==false&&!p.read&&CATS.some(c=>c.id===p.cat&&plain(c))&&p.tr.split(/\\s+/).length<4);
+out.say=await one(say); out.base=vadFor(say).endSilence;
+"""
+
+
+def test_an_answer_said_from_memory_gets_a_pause_to_think_before_the_recording_ends(site):
+    """A short answer to a Hebrew prompt: two seconds of silence end the recording, not one (the student thinks
+    between words)."""
+    r = site("dana@x.com", THINKING_PAUSE)
+    assert r["say"] == 2000 and r["base"] == 1000
+
+
 def test_a_manual_stop_lets_only_a_tap_end_the_recording(site):
     r = site("dana@x.com", MANUAL_STOP)
     assert "סיום הקלטה ידני" in r["label"] and r["before"] is False and r["kept"] == "true"
