@@ -198,6 +198,7 @@ def test_the_students_sentence_is_the_voice_models_own_hearing_when_it_wrote_it_
         c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher"))
         rules = openai.seen[-1][2]["session"]["instructions"]
         assert "SAY BACK" not in rules and "قلت" not in rules
+        assert "Never think aloud" in rules and "CORRECT ONLY WHAT YOU ARE SURE YOU HEARD WRONG" in rules
         c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
                json={"said": "انا بدّي كيس حليب", "reply": "قلت لك: حلو! وين الدكّان؟", "usage": USAGE,
                      "heard_by": "voice", "heard_usage": USAGE})

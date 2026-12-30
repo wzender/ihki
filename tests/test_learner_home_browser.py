@@ -3396,7 +3396,7 @@ out.offer=offer; out.channel=channel.name; out.first=channel.sent.find(m=>m.type
 out.headset=channel.sent[0];   // a headset's microphone: said before the call's first line
 out.before=document.querySelectorAll(".tc .tc-msg.in").length;   // ChatGPT opens: nothing is shown before it speaks
 const ev=m=>channel.onmessage({data:JSON.stringify(m)});
-ev({type:"response.done",response:{output:[{content:[{type:"output_audio",transcript:"مرحبا"}]}],usage:{a:1}}});   // ChatGPT's own opening
+ev({type:"response.done",response:{output:[{id:"a0",content:[{type:"output_audio",transcript:"مرحبا"}]}],usage:{a:1}}});   // ChatGPT's own opening
 await until(()=>document.querySelector(".tc .tc-msg.in"),5000);
 out.openingTr=document.querySelector(".tc .tc-msg.in .tr")?.textContent; out.openingEngine=document.querySelector(".tc .tc-msg.in .tc-engine")?.textContent;
 ev({type:"input_audio_buffer.committed",item_id:"i1"});
@@ -3452,8 +3452,8 @@ def test_the_chatgpt_daily_talk_is_a_game_whose_call_starts_by_itself_and_the_tu
                          {"said": "انا مبسوط كتير", "reply": "تمام", "usage": {"b": 2}, "model": "gpt-realtime-2.1",
                           "heard_by": "voice", "heard_usage": {"h": 1}}]
     ask = r["heardAsk"]["response"]   # beside the conversation, text only, on the student's own audio
-    assert ask["conversation"] == "none" and ask["output_modalities"] == ["text"] and ask["input"] == [{"type": "item_reference", "id": "i1"}]
-    assert ask["metadata"] == {"kind": "heard", "item": "i1"} and "exactly as it was said" in ask["instructions"] and not r["heardErrorShown"]
+    assert ask["conversation"] == "none" and ask["output_modalities"] == ["text"] and ask["input"] == [{"type": "item_reference", "id": "a0"}, {"type": "item_reference", "id": "i1"}]   # with the question it answers
+    assert ask["metadata"] == {"kind": "heard", "item": "i1"} and "exactly as it was said" in ask["instructions"] and "حوار قصير." in ask["instructions"] and not r["heardErrorShown"]
     assert r["heard"] == "אַנַא מַבְּסוּט" and r["arabicShown"] is False
     # each answer goes with the very words it answered, even when their transcript comes after it (it waits)
     assert r["waited"] == 2 and r["late"] == [["منيح", "وانت؟"], ["في البيت", "حلو"]]

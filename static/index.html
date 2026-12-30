@@ -4702,7 +4702,7 @@ async function tcOpenAiCall(d,t,btn){
   const pc=new RTCPeerConnection(), out=new Audio(); out.autoplay=true;
   let mic=null, first=true, lastItem=null, chain=Promise.resolve(), timer=0;
   const heardOf={}, used=new Set(), queue=[];   // each answer waits for the transcript of the very words it answered
-  let meter=null, box=null, answered=0, closing=false, bye=0;
+  let meter=null, box=null, answered=0, closing=false, bye=0, asked=null;   // asked: ChatGPT's last message (its item), which the student answers
   const end=()=>{ clearTimeout(timer); clearTimeout(bye); if(meter) meter(); try{ dc.close(); }catch{} try{ pc.close(); }catch{}
     if(mic) mic.getTracks().forEach(x=>x.stop()); out.srcObject=null;
     if(box){ box.remove(); box=null; } if(tc===t){ t.type.hidden=false; } };
@@ -4758,11 +4758,13 @@ async function tcOpenAiCall(d,t,btn){
       const w={reply,usage:r.usage,opening:first,item}; queue.push(w); first=false;
       if(item){   // ChatGPT heard the student itself: it writes their words down, silently, beside the conversation
         try{ dc.send(JSON.stringify({type:"response.create",event_id:`heard-${item}`,response:{conversation:"none",output_modalities:["text"],
-          metadata:{kind:"heard",item},input:[{type:"item_reference",id:item}],
-          instructions:"Write down the student's spoken message exactly as it was said, in Arabic script (spoken Palestinian Arabic; a Hebrew word in Hebrew letters), word for word, mistakes and all. Output the transcript only: no answer, no comment, no quotation marks."}})); }
+          metadata:{kind:"heard",item},input:[...(asked?[{type:"item_reference",id:asked}]:[]),{type:"item_reference",id:item}],
+          // with the question it answers, and the lesson's words: a beginner's short answer is heard in their light
+          instructions:"Write down the student's last spoken message exactly as it was said, in Arabic script (spoken Palestinian Arabic; a Hebrew word in Hebrew letters), word for word, mistakes and all: add no word they did not say, and leave out none. The student is a beginner answering the teacher's message before it, in short everyday sentences"+(d.transcription&&d.transcription.prompt?" (words of their lesson: "+d.transcription.prompt+")":"")+". Where a sound is unclear, it is the common everyday word that fits, never a rare one. Output the transcript only: no answer, no comment, no quotation marks."}})); }
         catch{ w.noVoice=true; }
         setTimeout(()=>{ if(w.voice==null&&!w.noVoice){ w.noVoice=true; pump(); } },8000);
       }
+      asked=((r.output||[]).find(o=>o.id)||{}).id||null;   // the next answer is heard in the light of this message
       pump(); context(reply);
       // the call ends with its last sentence, whatever the server made of it: after the goodbye is said (20 s at most)
       if(item&&++answered>=left&&!closing){ closing=true; bye=setTimeout(hangUp,20000); }
