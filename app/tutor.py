@@ -46,6 +46,7 @@ GEMINI_DEFAULT_MODEL = "gemini-3.1-flash-lite"   # the model when only the Gemin
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 NO_FIX = re.compile(r"אין (?:כאן )?(?:צורך|תיקון|טעות)|(?:המשפט|הדוגמה|התשובה) (?:שלך |שלכם )?נכונ")   # a correction whose note says there is none
 MAX_TURNS = 10   # the student's sentences in one conversation
+LONGEST_TURNS = 24   # the most a scenario may set for itself (a talk of fixed questions, each with a sentence said again)
 DAILY_LIMIT = 5   # conversations per signed-in account per day; developers are exempt in main.py
 MAX_TEXT = 300   # characters of one sentence of the student's
 TTL = 2 * 3600   # seconds a conversation nobody continues is kept in memory
@@ -701,7 +702,7 @@ def turns_of(chat) -> int:
     """How many of the student's sentences the conversation lasts: its scenario's own count (a lesson's guided daily
     talk), else MAX_TURNS."""
     n = (chat.sc or {}).get("turns")
-    return n if isinstance(n, int) and 0 < n <= MAX_TURNS else MAX_TURNS
+    return n if isinstance(n, int) and 0 < n <= LONGEST_TURNS else MAX_TURNS
 
 
 def scenario_of(chat) -> dict:
@@ -913,14 +914,14 @@ class Tutor:
                                  "goodbye warmly, and write the summary.")
         return self._finish(chat, text, self._answer(chat, messages), last)
 
-    def annotate(self, chat: Chat, text: str, said: str) -> dict:
+    def annotate(self, chat: Chat, text: str, said: str, closing: bool = False) -> dict:
         """A turn of a live voice call with ChatGPT (tutor_realtime.py): the student's sentence `text` (as OpenAI heard
         it) and what the voice model already said aloud in answer (`said`, Arabic). The tutor writes the rest of the
         turn for it, as for a typed one: the Hebrew letters, the translation, a correction, the summary at the end.
         Same result as `turn`."""
         if chat.done:
             raise ValueError("the conversation has ended")
-        last = chat.turns + 1 >= turns_of(chat)
+        last = closing or chat.turns + 1 >= turns_of(chat)   # closing: the voice partner has said goodbye
         note = ("This turn was spoken in a live voice call, and your message has already been said aloud: "
                 f"«{said}». Fill every field for exactly that message: its words in order (mend only the spelling "
                 "of this machine transcript), and its translation. The voice partner has already judged the "

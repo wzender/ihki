@@ -4178,15 +4178,19 @@ async function drawMorningCard(page,lesson){
 async function openChatGptTalk(){
   if(!TUTOR_INFO.chatgpt_key){ alert("שיחה יומית עם רפיק צריכה מפתח OpenAI: שומרים אותו בניהול ← ניטור ← \"מפתחות API ומודל\"."); return; }
   // the managers try it on any lesson: they choose (first: the one last chosen here, else the topic or the class's)
-  const lesson=await pickTalkLesson(store.get("ihki.rafiqLesson",null)??(ALL_CATS.find(c=>c.id===cat)||{}).lesson??(focusOn()?(homeLesson().l||{}).id:undefined));
-  if(lesson===null) return;
+  const picked=await pickTalkLesson(store.get("ihki.rafiqLesson",null)??(ALL_CATS.find(c=>c.id===cat)||{}).lesson??(focusOn()?(homeLesson().l||{}).id:undefined));
+  if(picked===null) return;
+  // a talk of the school's fixed questions about a video ("talk:<id>"): on its lesson, with what the student knows
+  const talk=String(picked).startsWith("talk:")?(TUTOR_INFO.video_talks||[]).find(v=>"talk:"+v.id===picked):null, lesson=talk?talk.lesson:picked;
+  if(String(picked).startsWith("talk:")&&!talk) return;
   let d; try{ const r=await api("/api/tutor/morning"+(lesson?"?lesson="+encodeURIComponent(lesson):"")); if(!r.ok) throw 0; d=await r.json(); }
   catch{ alert("השיחה לא נפתחה. נסו שוב."); return; }
-  openTutorChat({id:"morning",lesson:d.lesson,title:"שיחה יומית עם רפיק",desc:"",who:"רפיק",ar:"رفيق",she:false,morning:{...d,who:"רפיק",ar:"رفيق",she:false},chatgpt:true});
+  openTutorChat({id:"morning",lesson:d.lesson,title:talk?`${talk.title} · שיחה עם רפיק`:"שיחה יומית עם רפיק",desc:"",who:"רפיק",ar:"رفيق",she:false,
+    morning:talk?{...d,weak:[],new:[],fixes:[],who:"רפיק",ar:"رفيق",she:false}:{...d,who:"רפיק",ar:"رفيق",she:false},chatgpt:true,...(talk?{talk:talk.id}:{})});
 }
 function pickTalkLesson(first){   // the lesson a talk is about, of every written lesson, stage by stage; null: cancelled
-  const ready=LESSONS.filter(l=>!l.soon);
-  if(ready.length<2) return Promise.resolve(first||(ready[0]||{}).id||"");
+  const ready=LESSONS.filter(l=>!l.soon), talks=TUTOR_INFO.video_talks||[];
+  if(ready.length<2&&!talks.length) return Promise.resolve(first||(ready[0]||{}).id||"");
   return new Promise(done=>{
     const dlg=document.createElement("dialog"), form=mark("pick-lesson","","form"), sel=document.createElement("select"); dlg.className="pick-lesson-dlg"; form.method="dialog";
     sel.setAttribute("aria-label","השיעור של השיחה"); let group=null, level=null;
@@ -4194,7 +4198,12 @@ function pickTalkLesson(first){   // the lesson a talk is about, of every writte
       if(l.level!==level||!group){ level=l.level; group=document.createElement("optgroup"); group.label=levelOf(l).name||"שיעורים"; sel.append(group); }
       const o=document.createElement("option"); o.value=l.id; o.textContent=l.name; group.append(o);
     }
-    if(ready.some(l=>l.id===first)) sel.value=first;
+    if(talks.length){   // the school's fixed questions about a video
+      const g=document.createElement("optgroup"); g.label="שיחה על סרטון, בשאלות קבועות"; sel.append(g);
+      for(const v of talks){ const o=document.createElement("option"), l=LESSONS.find(x=>x.id===v.lesson); o.value="talk:"+v.id;
+        o.textContent=`${l?l.name+" · ":""}${v.title} (${v.questions} שאלות)`; g.append(o); }
+    }
+    if(ready.some(l=>l.id===first)||talks.some(v=>"talk:"+v.id===first)) sel.value=first;
     const go=mark("btn primary","מתחילים","button"), no=mark("btn","ביטול","button"), row=mark("pick-lesson-row",""); go.type=no.type="button";
     row.append(go,no); form.append(mark("","על איזה שיעור מדברים?","h3"),sel,row); dlg.append(form); document.body.append(dlg);
     const finish=v=>{ if(!dlg.isConnected) return; dlg.close(); dlg.remove(); if(v) store.set("ihki.rafiqLesson",v); done(v); };
@@ -4490,7 +4499,7 @@ function tcFix(after,fix){   // under the student's message, once, as a friend's
 async function tcStart(gender){
   tcLock(true); const wait=tcNote("פותחים את השיחה…","typing");
   try{
-    const r=await api("/api/tutor/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scenario:tc.s.id,gender,...(tc.s.morning?{lesson:tc.s.lesson}:{}),...(tc.s.chatgpt?{partner:"rafiq"}:{})})});
+    const r=await api("/api/tutor/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scenario:tc.s.id,gender,...(tc.s.morning?{lesson:tc.s.lesson}:{}),...(tc.s.chatgpt?{partner:"rafiq"}:{}),...(tc.s.talk?{talk:tc.s.talk}:{})})});
     const d=await r.json().catch(()=>({})); if(!tc) return; wait.remove();
     if(!r.ok){ tcNote(d.detail||"השיחה לא נפתחה. נסו שוב.","bad"); return; }
     tc.id=d.id; if(TUTOR_INFO&&d.left!=null) TUTOR_INFO.left=d.left;
@@ -4768,6 +4777,8 @@ async function tcOpenAiCall(d,t,btn){
       pump(); context(reply);
       // the call ends with its last sentence, whatever the server made of it: after the goodbye is said (20 s at most)
       if(item&&++answered>=left&&!closing){ closing=true; bye=setTimeout(hangUp,20000); }
+      // a talk of fixed questions ends on the partner's goodbye, once every question has had its answer
+      if(item&&d.closes_on&&answered>=(d.least||0)&&reply.includes(d.closes_on)&&!closing){ closing=true; bye=setTimeout(hangUp,20000); }
     }
     else if(m.type==="error"&&m.error&&/^ctx-/.test(m.error.event_id||"")){}   // a hint the session did not take: the call goes on
     else if(m.type==="error"&&m.error&&/^heard-/.test(m.error.event_id||"")){   // it would not write them down: the transcription's

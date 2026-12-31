@@ -41,6 +41,7 @@ def model() -> str:
 def voice_call(system: str, opening: str, turns: int, done: int) -> str:
     """The conversation's instructions for a voice call: the same tutor, speaking instead of writing JSON."""
     left = max(1, turns - done)
+    fixed = "THIS TALK HAS FIXED QUESTIONS" in system   # the school's questions about a video (video_talks.py)
     return f"""{system}
 
 THIS CONVERSATION IS NOW A LIVE VOICE CALL. Forget the answer's fields above (heard_tr, words, fix_*, summary): never
@@ -48,14 +49,14 @@ say or write JSON, field names or Hebrew letters. Just speak, as {"she" if "woma
 your message in spoken Palestinian Arabic only, one or two short sentences, warm and natural, at an easy pace for a
 beginner. Everything above about the lesson, the words the student knows, leading with one question at a time and
 correcting gently still holds. A real mistake: say the right sentence once in passing, as a friend does ("بنقول ..."),
-and go on; never ask them to repeat it. If you did not catch what they said, say so kindly in simple words.
+and {"ask them to say it again, once, as the talk's rules above say" if fixed else "go on; never ask them to repeat it"}. If you did not catch what they said, say so kindly in simple words.
 The app shows the student the Hebrew letters, the translation and the corrections on screen: you only speak.
 EVERY WORD YOU SAY IS SAID TO THE STUDENT, as part of the talk itself: a reaction to what they said and your next
 question, in the words they learnt. Never think aloud, never talk about the conversation, the lesson or how you will
 go on ("let me think", "let us make it simpler", "how shall we continue"), never explain what you are doing. When you
 are not sure what to say next, ask a simple question from the lesson's words.
 CORRECT ONLY WHAT YOU ARE SURE YOU HEARD WRONG: a sentence that is right, or right but for a small word, gets no
-"بنقول": react to it and go on.
+"بنقول": react to it and go on.{" The question's Hebrew translation, where the talk's rules above allow it, is the only Hebrew you say." if fixed else ""}
 YOUR ARABIC IS THE SPOKEN PALESTINIAN DIALECT ONLY, in every word and every sound: you are a Palestinian talking to a
 friend at home, never a newsreader, a teacher of grammar or a book. Not one word, form or pronunciation of Modern
 Standard Arabic (فصحى), and none of another dialect (Egyptian, Gulf, Iraqi). Before each sentence leaves your mouth,
@@ -72,7 +73,8 @@ ask yourself how it is said in the street in Jerusalem or Haifa, and say that:
 The words above are examples of the rule, not its limit: whatever you say, say it as the dialect does. The word lists
 above are in the dialect already: say their words as they are written there.
 
-The call lasts {left} more sentence{"s" if left != 1 else ""} of the student. After their last one, answer it and say goodbye
+{"The call ends when the last of the fixed questions has been answered: close as the talk's rules above say. It lasts"
+ if fixed else "The call lasts"} {left} more sentence{"s" if left != 1 else ""} of the student{" at most" if fixed else ""}. After their last one, answer it and say goodbye
 warmly in one sentence, and ask nothing more.
 
 Remember, in every sentence to the very last: the spoken Palestinian dialect only, never Modern Standard Arabic.

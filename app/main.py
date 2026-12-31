@@ -85,6 +85,7 @@ from .tutor import (BY_ID, DAILY_LIMIT, MAX_TEXT, MAX_TURNS, SCENARIOS, Tutor, T
                     vocabulary as tutor_vocabulary, scenario_of, spoken as tutor_spoken,
                     turns_of as tutor_turns_of)
 from . import morning
+from . import video_talks
 from . import letters as letters_game
 from .verb_game import VerbExerciseGenerator
 from .camel_race import race_items as camel_race_items, speech_of as camel_race_speech
@@ -4137,6 +4138,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
         return {"available": True, "turns": MAX_TURNS, "voice": bool(key and male),
                 "stt": eleven_hears(user), "live": eleven_calls(user) and bool(key and male), "voice_missing": missing,
                 "chatgpt": chatgpt_talks(user), "chatgpt_key": bool(keys.get("OPENAI_API_KEY")),
+                # the talks of fixed questions about a video (a trial, with the managers' Rafiq)
+                "video_talks": video_talks.shown() if chatgpt_talks(user) else [],
                 "daily_limit": limit,
                 "left": None if limit is None else max(0, limit - t.started(student, day, seed)),
                 "morning": has_permission(user, "tutor.morning") if app.state.auth else True,
@@ -4188,7 +4191,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             own = body.get("partner") == "rafiq" and chatgpt_talks(user)   # ChatGPT opens the call itself
             if own:   # שיחה יומית עם רפיק: the same plan, with Rafiq
                 p = {**p, "who": morning.RAFIQ, "ar": morning.RAFIQ_AR, "she": False}
-            sc = morning.scenario(p)
+            talk = video_talks.BY_ID.get(str(body.get("talk") or "")) if own else None
+            sc = video_talks.scenario(p, talk) if talk else morning.scenario(p)   # the school's questions about a video
         student, day, limit, seed = tutor_day(user)
         try:
             chat, opening = t.start(scenario, gender, user["id"] if user else None,
@@ -4972,6 +4976,8 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             return {"engine": "openai", "client_secret": secret["value"], "calls_url": tutor_realtime.CALLS_URL,
                     "model": body_["model"], "chat_id": chat.id, "since": len(chat.live),
                     "turns": tutor_turns_of(chat), "turn": chat.turns,
+                    # a talk of fixed questions: the call ends on the partner's goodbye, after that many answers
+                    **({"closes_on": video_talks.BYE, "least": sc["questions"]} if sc.get("script") else {}),
                     # the page adds the partner's last question to the recognizer's prompt, turn by turn
                     "transcription": body_["audio"]["input"]["transcription"]}
         key, voice = tutor_voice(bool(sc.get("she")))
@@ -5039,8 +5045,11 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                     return chat.turns
                 if not reply or opening:   # nothing said in answer: only its cost counts
                     return chat.turns
+                sc_now = chat.sc or {}
                 try:   # an answer to words the machine did not write down is a turn too: the call must end
-                    turn = t.annotate(chat, said, reply)
+                    # a talk of fixed questions ends when the partner says goodbye, once every question was asked
+                    closing = bool(sc_now.get("script")) and video_talks.BYE in reply and chat.turns + 1 >= sc_now.get("questions", 0)
+                    turn = t.annotate(chat, said, reply, closing=closing)
                     # whose hearing `said` is: the voice model's own (asked for in writing), or the transcription's
                     chat.live.append({**turn, "heard_by": "voice" if body.get("heard_by") == "voice" else "transcription"})
                 except TutorUnavailable as e:

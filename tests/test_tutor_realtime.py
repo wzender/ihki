@@ -210,3 +210,38 @@ def test_the_students_sentence_is_the_voice_models_own_hearing_when_it_wrote_it_
         c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
                json={"said": "في البيت", "reply": "حلو!", "usage": USAGE})
         assert live.live[-1]["heard_by"] == "transcription"
+
+
+def test_a_talk_of_the_schools_fixed_questions_about_a_video(openai):
+    """The managers' Rafiq asks the school's questions about a video, in order; the call ends on his goodbye once every
+    question has had its answer, not before."""
+    from app import video_talks
+    talk = video_talks.TALKS[0]
+    n = len(talk["questions"])
+    with client(MorningAuth(), FakeClient()) as c:
+        assert c.get("/api/tutor", headers=bearer("teacher")).json()["video_talks"] == [
+            {"id": talk["id"], "lesson": "6.2", "title": talk["title"], "questions": n}]
+        chat = c.post("/api/tutor/start", headers=bearer("teacher"),
+                      json={"scenario": "morning", "gender": "m", "partner": "rafiq", "talk": talk["id"]}).json()
+        assert chat["turns"] == 2 * n and chat["message"] is None
+        d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
+        assert d["closes_on"] == "مع السلامة" and d["least"] == n and d["turns"] == 2 * n
+        rules = openai.seen[-1][2]["session"]["instructions"]
+        assert "THIS TALK HAS FIXED QUESTIONS" in rules and all(q in rules for q, _ in talk["questions"])
+        assert "ASK THEM TO\n  SAY IT AGAIN" in rules and "never ask them to repeat it" not in rules
+        assert "NEVER GO ON TO THE NEXT QUESTION BEFORE THE STUDENT HAS ANSWERED" in rules and "a short, natural and fun" not in rules
+        say = lambda reply: c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),
+                                   json={"said": "اه", "reply": reply, "usage": USAGE})
+        live = c.app.state.tutor.get_any(chat["id"])
+        say("ممتاز! مع السلامة")   # a goodbye before every question was asked does not end it
+        assert not live.done
+        for _ in range(n - 2):
+            say("تمام!")
+        assert not live.done and live.turns == n - 1
+        say("ممتاز! شاطر كتير. مع السلامة")
+        assert live.done and live.live[-1]["summary"] and say("x").status_code == 409
+    with client(MorningAuth(), FakeClient()) as c:   # the daily talk itself is as it was
+        chat = c.post("/api/tutor/start", headers=bearer("teacher"),
+                      json={"scenario": "morning", "gender": "m", "partner": "rafiq"}).json()
+        d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
+        assert "closes_on" not in d and "never ask them to repeat it" in openai.seen[-1][2]["session"]["instructions"]

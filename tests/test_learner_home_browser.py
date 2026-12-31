@@ -3128,6 +3128,12 @@ out.asked=[askedFor[0],lastOne.id]; out.kept=JSON.parse(localStorage.getItem("ih
 const talk2=openChatGptTalk(); await sleep(200);
 const dlg2=document.querySelector(".pick-lesson-dlg"); out.remembered=dlg2.querySelector("select").value;
 [...dlg2.querySelectorAll(".btn")].pop().click(); await talk2; out.cancelled=askedFor.length; out.gone=!document.querySelector(".pick-lesson-dlg");
+// the school's fixed questions about a video: a choice of its own, asked for on the video's lesson
+TUTOR_INFO.video_talks=[{id:"v1",lesson:"6.2",title:"הסרטון",questions:7}];
+const talk3=openChatGptTalk(); await sleep(200);
+const dlg3=document.querySelector(".pick-lesson-dlg"), sel3=dlg3.querySelector("select");
+out.talkOption=[...sel3.options].filter(o=>o.value==="talk:v1").map(o=>[o.parentNode.label,o.textContent]);
+sel3.value="talk:v1"; dlg3.querySelector(".btn.primary").click(); await talk3; out.talkAsked=askedFor[askedFor.length-1];
 """
 
 
@@ -3135,6 +3141,7 @@ def test_a_manager_chooses_the_lesson_of_a_talk_with_rafiq(site):
     """Any written lesson of any stage, not only the one of the last topic or the class."""
     r = site("dana@x.com", RAFIQ_LESSON)
     assert r["groups"] and r["options"] == r["ready"] and r["asked"][0] == r["asked"][1] == r["kept"]
+    assert r["talkOption"] == [["שיחה על סרטון, בשאלות קבועות", "הסרטון (7 שאלות)"]] and r["talkAsked"] == "6.2"
     assert r["remembered"] == r["kept"] and r["cancelled"] == 1 and r["gone"] and r["buttons"] == ["מתחילים", "ביטול"]
 
 
