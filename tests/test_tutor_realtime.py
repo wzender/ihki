@@ -230,7 +230,10 @@ def test_a_talk_of_the_schools_fixed_questions_about_a_video(openai):
         d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
         assert d["closes_on"] == "مع السلامة" and d["least"] == n and d["turns"] == 2 * n
         rules = openai.seen[-1][2]["session"]["instructions"]
-        assert "THIS TALK HAS FIXED QUESTIONS" in rules and all(q in rules for q, _ in talk["questions"])
+        assert "THIS TALK HAS FIXED QUESTIONS" in rules and all(q[0] in rules for q in talk["questions"])
+        # the school's sample answers and the video's words: the content is judged by them, in the student's own words
+        assert "كان وجهه شاحب." in rules and "never read one out before the student" in rules and "any sensible answer is right" in rules
+        assert "- متكتك | מטופח" in rules and "- راحت عليك | הפסדת" in rules and "You have not been given" not in rules
         assert "ASK THEM TO\n  SAY IT AGAIN" in rules and "never ask them to repeat it" not in rules
         assert "NEVER GO ON TO THE NEXT QUESTION BEFORE THE STUDENT HAS ANSWERED" in rules and "a short, natural and fun" not in rules
         say = lambda reply: c.post(f"/api/tutor/live/{chat['id']}/said", headers=bearer("teacher"),

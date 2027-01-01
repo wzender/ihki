@@ -1,7 +1,8 @@
 """A talk about a video: after the student has watched a lesson's video, the partner asks them the school's fixed
 questions about it, in order, one at a time (the school writes the questions; a trial with the managers' Rafiq).
 
-TALKS lists them: {"id", "lesson" (the lesson the video belongs to), "title", "questions": [(Arabic, Hebrew)],
+TALKS lists them: {"id", "lesson" (the lesson the video belongs to), "title",
+"questions": [(Arabic, Hebrew, a short sample answer or "")], "words": [(Arabic, Hebrew)] of the video,
 "story": what happens in the video, for judging an answer's content (empty: only its Arabic is judged),
 "videos": [(title, url)], which the student watches before the talk}.
 `scenario` turns the day's plan and a talk into a scenario as tutor.system_prompt reads one, in place of the daily
@@ -17,15 +18,26 @@ TALKS = [
      "videos": [("אלחִכּואתי והדוד, חלק 1", "https://vimeo.com/1258592918/5ad885294a"),
                 ("אלחִכּואתי והדוד, חלק 2", "https://vimeo.com/1258593007/f00387df47"),
                 ("אלחִכּואתי והדוד, חלק 3", "https://vimeo.com/1258593067/658702ea66")],
+     # the school's questions, each with its short sample answer ("" where any sensible answer is right)
      "questions": [
-         ("ليش أشرف فات على خاله؟", "למה אשרף נכנס אל דודו?"),
-         ("كيف كان وجه الخال لمّا فتح الباب؟", "איך נראו פני הדוד כשפתח את הדלת?"),
-         ("شو قال الخال عن مرته؟", "מה אמר הדוד על אשתו?"),
-         ("شو عمل أشرف لخاله عشان يصير متكتك؟", "מה עשה אשרף לדודו כדי שיהיה מטופח?"),
-         ("ليش مرة الخال كانت بتبكي؟ وانت، شو بتعمل لمّا صاحبك زعلان؟", "למה אשת הדוד בכתה? ומה אתה עושה כשחבר שלך עצוב?"),
-         ("شو كان شرط الخال؟", "מה היה התנאי של הדוד?"),
-         ("لو كنت مكان أشرف، شو بتعمل؟", "אם היית במקום אשרף, מה היית עושה?"),
-     ]},
+         ("ليش أشرف فات على خاله؟", "למה אשרף נכנס אל דודו?", "زمان ما شافه، وبدّه يطمّن عليه."),
+         ("كيف كان وجه الخال لمّا فتح الباب؟", "איך נראו פני הדוד כשפתח את הדלת?", "كان وجهه شاحب."),
+         ("شو قال الخال عن مرته؟", "מה אמר הדוד על אשתו?", "قال إنه مرته إلها فترة ما بتهتمّ فيه، وبتلفّ له ظهرها."),
+         ("شو عمل أشرف لخاله عشان يصير متكتك؟", "מה עשה אשרף לדודו כדי שיהיה מטופח?",
+          "حلق له، واشترى له أواعي جديدة، وحطّ له عطر."),
+         ("ليش مرة الخال كانت بتبكي؟ وانت، شو بتعمل لمّا صاحبك زعلان؟", "למה אשת הדוד בכתה? ומה אתה עושה כשחבר שלך עצוב?",
+          "كانت بتبكي لأنه جوزها بيدوّر على عروس. (the second part is about the student's own life: any sensible answer "
+          "is right, e.g. بسأله شو في.)"),
+         ("شو كان شرط الخال؟", "מה היה התנאי של הדוד?", "بدّه أشرف يدبّر له عروس حلوة."),
+         ("لو كنت مكان أشرف، شو بتعمل؟", "אם היית במקום אשרף, מה היית עושה?",
+          "(an open question: any sensible answer is right, e.g. بحكي مع الخال وبقول له لازم تحكي مع مرتك.)"),
+     ],
+     # the video's words, which the student has learnt with it: (Arabic, Hebrew)
+     "words": [("شاحب", "חיוור"), ("تودّد / يتودّد", "ניסה להתחבב"), ("ظهر، ظهور", "גב"), ("دقن، دقون", "זקן"),
+               ("متكتك", "מטופח"), ("أفا عليك", "נו באמת"), ("حلق / يحلق", "גילח"), ("عطر، عطور", "בושם"),
+               ("عينك على", "תשגיח על"), ("زلمة سكّرة", "איש נפלא"), ("جمر", "גחלים"), ("حالتها حالة", "מצבה בכי רע"),
+               ("مات / يموت على", "אהב מאוד"), ("بلع / يبلع ريقه", "בלע רוק"), ("بشرط", "בתנאי"),
+               ("دبّر / يدبّر", "השיג, סידר"), ("شاف / يشوف حاله", "נהיה מרוצה מעצמו"), ("راحت عليك", "הפסדת")]},
 ]
 BY_ID = {t["id"]: t for t in TALKS}
 
@@ -47,11 +59,19 @@ def scenario(p: dict, talk: dict) -> dict:
     fixed questions in place of the free conversation."""
     base = morning.scenario(p)
     n = len(talk["questions"])
-    questions = "\n".join(f"{i}. {ar}   (in Hebrew: {he})" for i, (ar, he) in enumerate(talk["questions"], 1))
-    story = (f"WHAT HAPPENS IN THE VIDEO (judge the content of an answer by it):\n{talk['story']}" if talk["story"] else
+    questions = "\n".join(f"{i}. {q[0]}   (in Hebrew: {q[1]})" for i, q in enumerate(talk["questions"], 1))
+    answers = "\n".join(f"{i}. {q[2]}" for i, q in enumerate(talk["questions"], 1) if len(q) > 2 and q[2])
+    known = (f"WHAT HAPPENS IN THE VIDEO:\n{talk['story']}\n\n" if talk.get("story") else "") + (
+        "A SHORT SAMPLE ANSWER TO EACH QUESTION, from the video (for you alone: never read one out before the student "
+        f"has answered):\n{answers}\n" if answers else "")
+    story = (known + """THE CONTENT OF AN ANSWER: the student says it in their own words, shorter or longer, and it is right when it agrees
+with the video: never ask for the sample's words. Where the sample says any sensible answer is right, it is. An answer
+that is wrong about the video (not its Arabic): say the right answer in one short sentence, kindly ("في الفيديو ..."),
+and go on to the next question; do not ask them to say it again.""" if known else
              "You have not been given what happens in the video: judge the ARABIC of each answer only, never its "
              "content. Any answer that fits the question is accepted; never tell the student what happened in the "
              "video, and never say an answer is wrong about the story.")
+    words = "\n".join(f"- {ar} | {he}" for ar, he in talk.get("words", ()))
     extra = f"""THIS TALK HAS FIXED QUESTIONS ABOUT A VIDEO THE STUDENT HAS JUST WATCHED: «{talk["title"]}». You ask the student
 the school's {n} questions below, in this order, each exactly as it is written, ONE AT A TIME, and nothing else: no
 other subject, no question of your own.
@@ -72,14 +92,18 @@ HOW THE TALK GOES:
 - THEY DID NOT UNDERSTAND (they say so, answer in Hebrew, or answer something else): say the same question again,
   slowly, in the same words. If they still do not understand, say its Hebrew translation (given beside it above)
   once, then the question in Arabic again. This is the only Hebrew you ever say.
-- Use only the words of the questions, the words of the student's lessons (the lists below) and words they have
-  said themselves. No new subject.
+- Use only the words of the questions and of the video (below), the words of the student's lessons (the lists
+  below) and words they have said themselves. No new subject.
 - THE END: when question {n} has been answered (and its right sentence said again, if there was a mistake), close in
   ONE sentence that sums up and praises the student, and end with the words {BYE}. Ask nothing more. Say {BYE} at no
   other time.
 
 {story}
-
+{f"""
+THE VIDEO'S WORDS, which the student learnt with it (they are theirs now, as the words of their lessons: a student who
+uses one has done well, and you may use them):
+{words}
+""" if words else ""}
 YOU READ A SPEECH RECOGNITION, NOT THEIR WRITING: what you get is how a machine wrote down their speech. Before you
 call anything a mistake, ask whether it is how the dialect is really spoken or how the machine spelled it; then it
 is right. Spelling and vowels that came from the speech recognition are not mistakes, and a correct sentence is never
