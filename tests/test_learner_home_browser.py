@@ -3129,11 +3129,15 @@ const talk2=openChatGptTalk(); await sleep(200);
 const dlg2=document.querySelector(".pick-lesson-dlg"); out.remembered=dlg2.querySelector("select").value;
 [...dlg2.querySelectorAll(".btn")].pop().click(); await talk2; out.cancelled=askedFor.length; out.gone=!document.querySelector(".pick-lesson-dlg");
 // the school's fixed questions about a video: a choice of its own, asked for on the video's lesson
-TUTOR_INFO.video_talks=[{id:"v1",lesson:"6.2",title:"הסרטון",questions:7}];
+TUTOR_INFO.video_talks=[{id:"v1",lesson:"6.2",title:"הסרטון",questions:7,videos:[{id:"talk-v1-1",title:"חלק 1",url:"https://vimeo.com/1/a",embed:"https://player.vimeo.com/video/1?h=a"}]}];
+let played=null; const realPlay=window.playVideo; playVideo=(v,preview)=>{ played=[v.id,preview]; };
 const talk3=openChatGptTalk(); await sleep(200);
 const dlg3=document.querySelector(".pick-lesson-dlg"), sel3=dlg3.querySelector("select");
 out.talkOption=[...sel3.options].filter(o=>o.value==="talk:v1").map(o=>[o.parentNode.label,o.textContent]);
-sel3.value="talk:v1"; dlg3.querySelector(".btn.primary").click(); await talk3; out.talkAsked=askedFor[askedFor.length-1];
+sel3.value="talk:v1"; dlg3.querySelector(".btn.primary").click(); await sleep(200);
+const dlg4=document.querySelector(".pick-lesson-dlg"); out.watch=[dlg4.querySelector("h3").textContent,dlg4.querySelector("p").textContent,[...dlg4.querySelectorAll(".btn")].map(b=>b.textContent)];
+out.before=askedFor.length; dlg4.querySelector(".watch-first").click(); out.played=played;
+dlg4.querySelector(".btn.primary").click(); await talk3; out.talkAsked=askedFor[askedFor.length-1];
 """
 
 
@@ -3141,6 +3145,8 @@ def test_a_manager_chooses_the_lesson_of_a_talk_with_rafiq(site):
     """Any written lesson of any stage, not only the one of the last topic or the class."""
     r = site("dana@x.com", RAFIQ_LESSON)
     assert r["groups"] and r["options"] == r["ready"] and r["asked"][0] == r["asked"][1] == r["kept"]
+    assert r["watch"][0] == "קודם צופים בסרטון" and "7 שאלות" in r["watch"][1] and "בלי להקליד" in r["watch"][1]
+    assert r["watch"][2] == ["▶\ufe0eחלק 1", "צפיתי, מתחילים לדבר", "לא עכשיו"] and r["played"] == ["talk-v1-1", True] and r["before"] == 1
     assert r["talkOption"] == [["שיחה על סרטון, בשאלות קבועות", "הסרטון (7 שאלות)"]] and r["talkAsked"] == "6.2"
     assert r["remembered"] == r["kept"] and r["cancelled"] == 1 and r["gone"] and r["buttons"] == ["מתחילים", "ביטול"]
 

@@ -219,8 +219,11 @@ def test_a_talk_of_the_schools_fixed_questions_about_a_video(openai):
     talk = video_talks.TALKS[0]
     n = len(talk["questions"])
     with client(MorningAuth(), FakeClient()) as c:
-        assert c.get("/api/tutor", headers=bearer("teacher")).json()["video_talks"] == [
-            {"id": talk["id"], "lesson": "6.2", "title": talk["title"], "questions": n}]
+        listed = c.get("/api/tutor", headers=bearer("teacher")).json()["video_talks"]
+        assert [(t["id"], t["lesson"], t["title"], t["questions"]) for t in listed] == [(talk["id"], "6.2", talk["title"], n)]
+        videos = listed[0]["videos"]   # watched before the talk, in the page's own player
+        assert [v["url"] for v in videos] == [u for _, u in talk["videos"]] and len(videos) == 3
+        assert videos[0]["embed"].startswith("https://player.vimeo.com/video/1258592918?") and "h=5ad885294a" in videos[0]["embed"]
         chat = c.post("/api/tutor/start", headers=bearer("teacher"),
                       json={"scenario": "morning", "gender": "m", "partner": "rafiq", "talk": talk["id"]}).json()
         assert chat["turns"] == 2 * n and chat["message"] is None

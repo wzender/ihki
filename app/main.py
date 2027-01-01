@@ -4139,7 +4139,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 "stt": eleven_hears(user), "live": eleven_calls(user) and bool(key and male), "voice_missing": missing,
                 "chatgpt": chatgpt_talks(user), "chatgpt_key": bool(keys.get("OPENAI_API_KEY")),
                 # the talks of fixed questions about a video (a trial, with the managers' Rafiq)
-                "video_talks": video_talks.shown() if chatgpt_talks(user) else [],
+                "video_talks": video_talks.shown(video_embed) if chatgpt_talks(user) else [],
                 "daily_limit": limit,
                 "left": None if limit is None else max(0, limit - t.started(student, day, seed)),
                 "morning": has_permission(user, "tutor.morning") if app.state.auth else True,

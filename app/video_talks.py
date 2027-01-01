@@ -2,7 +2,8 @@
 questions about it, in order, one at a time (the school writes the questions; a trial with the managers' Rafiq).
 
 TALKS lists them: {"id", "lesson" (the lesson the video belongs to), "title", "questions": [(Arabic, Hebrew)],
-"story": what happens in the video, for judging an answer's content (empty: only its Arabic is judged)}.
+"story": what happens in the video, for judging an answer's content (empty: only its Arabic is judged),
+"videos": [(title, url)], which the student watches before the talk}.
 `scenario` turns the day's plan and a talk into a scenario as tutor.system_prompt reads one, in place of the daily
 talk's free conversation."""
 from __future__ import annotations
@@ -13,6 +14,9 @@ BYE = "مع السلامة"   # the partner's last words: the call ends on them
 
 TALKS = [
     {"id": "hakawati-uncle", "lesson": "6.2", "title": "אלחִכּואתי והדוד, חלקים 1-3", "story": "",
+     "videos": [("אלחִכּואתי והדוד, חלק 1", "https://vimeo.com/1258592918/5ad885294a"),
+                ("אלחִכּואתי והדוד, חלק 2", "https://vimeo.com/1258593007/f00387df47"),
+                ("אלחִכּואתי והדוד, חלק 3", "https://vimeo.com/1258593067/658702ea66")],
      "questions": [
          ("ليش أشرف فات على خاله؟", "למה אשרף נכנס אל דודו?"),
          ("كيف كان وجه الخال لمّا فتح الباب؟", "איך נראו פני הדוד כשפתח את הדלת?"),
@@ -26,9 +30,11 @@ TALKS = [
 BY_ID = {t["id"]: t for t in TALKS}
 
 
-def shown() -> list[dict]:
-    """The talks as the page lists them."""
-    return [{"id": t["id"], "lesson": t["lesson"], "title": t["title"], "questions": len(t["questions"])} for t in TALKS]
+def shown(embed=lambda url: url) -> list[dict]:
+    """The talks as the page lists them; `embed` makes a video's player address of its link."""
+    return [{"id": t["id"], "lesson": t["lesson"], "title": t["title"], "questions": len(t["questions"]),
+             "videos": [{"id": f"talk-{t['id']}-{i}", "title": title, "url": url, "embed": embed(url)}
+                        for i, (title, url) in enumerate(t.get("videos", ()), 1)]} for t in TALKS]
 
 
 def turns(talk: dict) -> int:
