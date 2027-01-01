@@ -17,8 +17,8 @@
 <style>
 /* Layout: one compact practice card that fits the first screen: prompt, mic, hint, per-word feedback, actions. RTL. */
 :root{
-  --bg:#EEF0E8; --surface:#FAFBF6; --ink:#1C241D; --muted:#5E685C; --line:#D5DACB;
-  --olive:#4B6A2C; --olive-deep:#36501D; --on-olive:#FFFFFF; --olive-soft:#E3EAD6;
+  --bg:#FDEDF1; --surface:#FFFFFF; --ink:#0B0146; --muted:#5B5478; --line:#F3C3D0;
+  --olive:#C8103E; --olive-deep:#B80E39; --on-olive:#FFFFFF; --olive-soft:#FFD0DC;
   --sumac:#A3303F; --sumac-bg:#F6E3E3; --ok:#2F7A4A; --ok-bg:#E1F0E4; --amber:#8A5E0E; --amber-bg:#F5ECD8; --orange:#C45F00;
   --f-display:"Secular One","Assistant",system-ui,sans-serif;
   --f-body:"Assistant",system-ui,"Segoe UI",Arial,sans-serif;
@@ -29,8 +29,8 @@
   --f-ipa:"Noto Sans Mono","DejaVu Sans Mono",ui-monospace,monospace;
 }
 @media (prefers-color-scheme: dark){:root{
-  --bg:#141915; --surface:#1D241F; --ink:#E7EBE2; --muted:#9AA595; --line:#2F3830;
-  --olive:#93B85F; --olive-deep:#6E8F42; --on-olive:#10150F; --olive-soft:#26301F;
+  --bg:#1B1420; --surface:#261C2C; --ink:#F4ECF2; --muted:#B5A6BC; --line:#43304A;
+  --olive:#FF7C9C; --olive-deep:#E85A7E; --on-olive:#1B0A12; --olive-soft:#4A2233;
   --sumac:#E77B87; --sumac-bg:#3A1E23; --ok:#6CC08A; --ok-bg:#1C3324; --amber:#E0B45A; --amber-bg:#3A2F17; --orange:#F2A04A;
   color-scheme:dark}}
 *{box-sizing:border-box}
@@ -105,7 +105,7 @@ body.lib-only #nav button:not([data-view="refer"]),body.lib-only #homeBtn,body.l
 #feedbackDlg{width:min(92vw,460px);max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}#feedbackDlg .dlg-head h2 small{display:block;font:500 13px/1.35 var(--f-body);color:var(--muted);margin-top:4px}
 .feedback-form{display:flex;flex-direction:column;gap:12px}.feedback-form label{display:flex;flex-direction:column;gap:5px;font-weight:600}.feedback-form :is(textarea,input[type=email],input[type=text],input[type=tel]){font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--surface);color:var(--ink);resize:vertical}
 .feedback-form :is(input[type=email],input[type=tel]){text-align:left}
-#denied #joinBtn{background:#4B6A2C;color:#fff}
+#denied #joinBtn{background:#C8103E;color:#fff}
 .fb-kinds{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}.fb-kinds legend{font-weight:700;margin-bottom:4px}.fb-kinds label{flex-direction:row;align-items:center;gap:8px;font-weight:500;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 .fb-rating{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.fb-rating span{flex-basis:100%;font-weight:600}.fb-rating button{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:700 16px var(--f-body);cursor:pointer}.fb-rating button[aria-pressed=true]{background:var(--olive);border-color:var(--olive);color:var(--on-olive)}
 .fb-shot{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.fb-shot>span{display:flex;gap:8px;align-items:center}.fb-shot>span[hidden]{display:none}
@@ -340,7 +340,7 @@ body[data-view=verbs] #vids{max-width:none;gap:6px;margin-top:0}
    A bead shows gold, turning on its cord; open, a verb: the Hebrew, or the Arabic (said aloud) in transliteration. A found
    pair turns green and stays open. The cord, the imam and the tassel are those of "פועל זמני", grown to the screen. */
 /* יאללה נדבר: the tutor chat, laid out like WhatsApp: the tutor's messages at the right, the student's (green) at the left */
-:root{--tc-wall:#EFE7DD; --tc-in:#FFFFFF; --tc-out:#D9FDD3; --tc-head:#36501D; --tc-fix:#FFF6D6}
+:root{--tc-wall:#EFE7DD; --tc-in:#FFFFFF; --tc-out:#D9FDD3; --tc-head:#B80E39; --tc-fix:#FFF6D6}
 @media (prefers-color-scheme: dark){:root{--tc-wall:#0B141A; --tc-in:#202C33; --tc-out:#005C4B; --tc-head:#202C33; --tc-fix:#3A2F17}}
 
 /* מרוץ גמלים: the teacher's projector game */
@@ -380,7 +380,7 @@ body.tutor-chat{overflow:hidden}
 .tc{position:fixed;inset:var(--vvt,0px) 0 auto 0;height:var(--vvh,100dvh);z-index:40;display:flex;flex-direction:column;background:var(--tc-wall);color:var(--ink)}
 .tc-head{display:flex;align-items:center;gap:10px;padding:max(8px,env(safe-area-inset-top)) 12px 8px;background:var(--tc-head);color:#fff}
 .tc-close{border:0;background:none;color:inherit;font:700 22px/1 var(--f-body);padding:4px 6px;cursor:pointer}
-.tc-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#E3EAD6;color:#36501D;font:700 20px/1 var(--f-ar)}
+.tc-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#FFD0DC;color:#B80E39;font:700 20px/1 var(--f-ar)}
 .tc-who{flex:1;display:flex;flex-direction:column;line-height:1.2}.tc-who small{opacity:.8}
 .tc-count{font-weight:700;opacity:.9}
 .tc-auto{all:unset;cursor:pointer;font-size:20px;padding:4px 6px;border-radius:8px}.tc-auto:focus-visible{outline:2px solid #fff}
@@ -1076,11 +1076,11 @@ body.driving .mic::before{display:none} body.driving .mic-zone.two{display:flex}
 .tips .what{font-weight:700}
 .tips .what .ar{font-family:var(--f-ar);font-size:14px;font-weight:400;color:var(--muted)}
 #meFail{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;font:600 17px/1.5 var(--f-body);color:#1C241D;padding:0 20px}#meFail[hidden]{display:none}
-#meFail button{font:400 20px/1 var(--f-display);padding:12px 28px;border-radius:14px;border:0;cursor:pointer;background:#4B6A2C;color:#fff}
+#meFail button{font:400 20px/1 var(--f-display);padding:12px 28px;border-radius:14px;border:0;cursor:pointer;background:#C8103E;color:#fff}
 #loginHelpBtn{background:none;border:0;padding:10px 12px;margin-top:4px;color:#1C241D;font:600 15px/1.3 var(--f-body);text-decoration:underline;text-underline-offset:3px;cursor:pointer}#loginHelpBtn[hidden]{display:none}
 .lh-trap{position:absolute!important;inset-inline-start:-9999px;width:1px;height:1px;overflow:hidden}
 #denied{text-align:center;font:600 18px/1.5 var(--f-body);color:#1C241D;padding:0 20px}
-#denied button{display:block;margin:12px auto 0;font:600 16px/1 var(--f-body);padding:10px 22px;border-radius:10px;border:1px solid #4B6A2C;background:#fff;color:#4B6A2C;cursor:pointer}
+#denied button{display:block;margin:12px auto 0;font:600 16px/1 var(--f-body);padding:10px 22px;border-radius:10px;border:1px solid #C8103E;background:#fff;color:#C8103E;cursor:pointer}
 /* The teacher's panel (its parts are styled further down: the class tabs, the figures, the lessons, the students). */
 body:not(.manage) #manage,body.lab #manage,body:not(.lab) #lab,body.manage #wrap>header,body.manage #path,body.manage #today,body.manage #toNow,body.manage #practice,body:not(.home) #toManage{display:none}
 body.lab #wrap,body.manage #wrap{max-width:none}   /* the panel takes the whole width of a computer's screen, every tab of it */
@@ -2087,11 +2087,9 @@ body.quiet :is(#mic,#playMine,#driveBtn,.phone-btn),body.driving :is(#quietBtn,#
 .prow .i{font-size:13px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
 .prow .none{font-size:13px;font-weight:400;color:var(--muted)}
 
-/* ---- the path as a list, in the school's colours (html[data-look=new]: drawPathList) ---- */
-html[data-look=new]{--bg:#FDEDF1; --surface:#FFFFFF; --ink:#0B0146; --muted:#5B5478; --line:#F3C3D0;
-  --olive:#C8103E; --olive-deep:#B80E39; --on-olive:#FFFFFF; --olive-soft:#FFD0DC; --pl-head:#FFBFD0; --pl-card:#FFD0DC; --pl-talk:#C8EEE8}
-@media (prefers-color-scheme: dark){html[data-look=new]{--bg:#1B1420; --surface:#261C2C; --ink:#F4ECF2; --muted:#B5A6BC; --line:#43304A;
-  --olive:#FF7C9C; --olive-deep:#E85A7E; --on-olive:#1B0A12; --olive-soft:#4A2233; --pl-head:#4A2233; --pl-card:#3A2030; --pl-talk:#1F4540}}
+/* ---- the path as a list (a preview, html[data-look=new]: drawPathList); the school's colours are everyone's ---- */
+:root{--pl-head:#FFBFD0; --pl-card:#FFD0DC; --pl-talk:#C8EEE8}
+@media (prefers-color-scheme: dark){:root{--pl-head:#4A2233; --pl-card:#3A2030; --pl-talk:#1F4540}}
 .path.list{background:none;display:flex;flex-direction:column;gap:8px;margin:4px auto 150px;border-radius:22px}
 .pl-band{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:118px;max-width:460px;padding:14px;border-radius:22px;background:var(--pl-head);margin:0 auto 8px}
 .pl-band::before,.pl-band::after{content:"";position:absolute;width:86px;height:86px;border-radius:50%}
@@ -2120,7 +2118,7 @@ html[data-look=new]{--bg:#FDEDF1; --surface:#FFFFFF; --ink:#0B0146; --muted:#5B5
 .pl-go{position:fixed;inset:auto 0 calc(70px + env(safe-area-inset-bottom)) 0;z-index:7;display:flex;align-items:center;justify-content:center;gap:10px;width:min(calc(100% - 32px),428px);min-height:54px;margin:0 auto;border:0;border-radius:14px;background:var(--olive);color:var(--on-olive);font:800 19px/1.2 var(--f-body);cursor:pointer;box-shadow:0 4px 0 var(--olive-deep),0 8px 18px color-mix(in srgb,var(--olive) 30%,transparent)}
 body:not(.home) .pl-go,body[data-view] .pl-go,body.manage .pl-go,body:not(.home) #plBand,body[data-view] #plBand,body.manage #plBand{display:none}
 html[data-look=new] body.home:not([data-view]):not(.manage) .brand{display:none}
-html[data-look=new] #nav button[aria-current=page]{background:var(--olive-deep);color:var(--on-olive)}
+#nav button[aria-current=page]{background:var(--olive-deep);color:var(--on-olive)}
 html[data-look=new] #today .path-stats{box-shadow:0 3px 0 color-mix(in srgb,var(--olive) 22%,var(--line))}
 .pick-lesson-dlg{width:min(92vw,380px);padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
 .pick-lesson-dlg::backdrop{background:rgba(0,0,0,.45)}
@@ -2133,21 +2131,21 @@ html[data-look=new] #today .path-stats{box-shadow:0 3px 0 color-mix(in srgb,var(
 #logo-splash.done{opacity:0;visibility:hidden;pointer-events:none}
 #logo-splash.skip{visibility:hidden;transition:none}   /* a student's device, signed in: no opening screen at all */
 #logo-splash img{display:block;flex:none;width:min(82vw,620px);height:auto;aspect-ratio:489/225}
-#splashWait{margin:18px 0 0;font:600 18px/1.4 var(--f-body);color:#4B6A2C;opacity:0;animation:start-in .4s ease-out 1.2s forwards}#splashWait[hidden]{display:none}
-#startBtn,#loginBtn,#roles button{font:400 24px/1 var(--f-display);padding:14px 34px;border-radius:14px;border:0;cursor:pointer;background:#4B6A2C;color:#fff;opacity:0;animation:start-in .65s ease-out .15s forwards}   /* there from the start: the logo's animation plays on around it */
+#splashWait{margin:18px 0 0;font:600 18px/1.4 var(--f-body);color:#C8103E;opacity:0;animation:start-in .4s ease-out 1.2s forwards}#splashWait[hidden]{display:none}
+#startBtn,#loginBtn,#roles button{font:400 24px/1 var(--f-display);padding:14px 34px;border-radius:14px;border:0;cursor:pointer;background:#C8103E;color:#fff;opacity:0;animation:start-in .65s ease-out .15s forwards}   /* there from the start: the logo's animation plays on around it */
 /* Under the Google button: sign-in by a link sent to the email, for a student without a Google account. */
 #mailForm{display:flex;flex-direction:column;align-items:center;gap:10px;width:min(82vw,340px);margin-top:-8px;opacity:0;animation:start-in .45s ease-out .15s forwards}
 #mailForm span{font:400 14px/1 var(--f-body);color:#5B665C}
 #tagline{margin:-10px 0 0;max-width:min(86vw,420px);text-align:center;font:400 19px/1.4 var(--f-display);color:#2F3B30;animation:start-in .45s ease-out .15s both}   /* what the app is, for one who has not signed in yet */
 html[data-subject="math"] #tagline{color:#F4F2EC}
 #mailForm input{width:100%;box-sizing:border-box;font:400 17px/1 var(--f-body);padding:11px 14px;border-radius:10px;border:1px solid #B9C2B4;background:#fff;color:#1C241D;text-align:center}
-#mailForm button{font:600 16px/1 var(--f-body);padding:10px 22px;border-radius:10px;border:1px solid #4B6A2C;background:#fff;color:#4B6A2C;cursor:pointer}
+#mailForm button{font:600 16px/1 var(--f-body);padding:10px 22px;border-radius:10px;border:1px solid #C8103E;background:#fff;color:#C8103E;cursor:pointer}
 #mailForm button:disabled{opacity:.6;cursor:default}
 #inApp{display:flex;flex-direction:column;gap:6px;width:min(86vw,380px);padding:10px 14px;border-radius:14px;background:#FFF4DC;border:2px solid #E9C47E;color:#3B2A14;text-align:center;font:400 15px/1.45 var(--f-body)}
 #inApp[hidden]{display:none}#inApp b{font-size:16.5px}#inApp .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}#inApp .btn{text-decoration:none}
 #mailMsg{margin:0;text-align:center;font:400 15px/1.5 var(--f-body);color:#1C241D;overflow-wrap:anywhere}
 #roles{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
-#roles :is(#manageBtn,#labBtn){background:#fff;color:#4B6A2C;box-shadow:inset 0 0 0 2px #4B6A2C}
+#roles :is(#manageBtn,#labBtn){background:#fff;color:#C8103E;box-shadow:inset 0 0 0 2px #C8103E}
 #bootErr{margin:0;max-width:90vw;font:12px/1.4 ui-monospace,monospace;color:#9B2C2C;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
 .install-prompt{position:fixed;z-index:10000;inset:auto 12px calc(12px + env(safe-area-inset-bottom));margin:auto;max-width:430px;padding:14px;border:1px solid var(--olive);border-radius:16px;background:var(--surface);color:var(--ink);box-shadow:0 8px 28px rgba(0,0,0,.24)}
 .install-prompt strong{display:block;font:400 20px/1.25 var(--f-display)}
@@ -5033,7 +5031,7 @@ function tcListen(){   // a tap starts listening; the recognition ends by itself
 }
 /* ---- מרוץ גמלים: the teacher picks the last lesson, the teams answer aloud, the teacher taps what they said ---- */
 let cr=null;
-const CR_TEAMS=[["ורד","#E0527A"],["זית","#4B6A2C"],["שמש","#B8790D"],["תכלת","#2F6FA3"]];
+const CR_TEAMS=[["ורד","#E0527A"],["זית","#C8103E"],["שמש","#B8790D"],["תכלת","#2F6FA3"]];
 function openCamelRace(){
   closeCamelRace();
   const root=mark("cr","","section"); root.setAttribute("role","dialog"); root.setAttribute("aria-label","מרוץ גמלים");
@@ -7380,7 +7378,7 @@ function drawPhoneTrack(data){
       if(w>=16){ c.fillStyle="#fff"; c.textAlign="center"; c.fillText(p.phoneme,x+w/2,y+(rowH-4)/2); }
     }
   };
-  lane("צפוי",data.tracks.expected,0,"#4b6a2c"); lane("המודל שמע",data.tracks.heard,rowH,"#28745d");
+  lane("צפוי",data.tracks.expected,0,"#C8103E"); lane("המודל שמע",data.tracks.heard,rowH,"#28745d");
   c.fillStyle="#667068"; c.font="11px sans-serif"; c.textAlign="center";
   const seconds=(data.duration_ms||0)/1000;
   for(const part of [0,.25,.5,.75,1]) c.fillText(seconds?`${(seconds*part).toFixed(1)}s`:Math.round(part*100)+"%",label+part*plot,height-axis/2);

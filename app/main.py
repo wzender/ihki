@@ -136,7 +136,7 @@ SUBJECTS = {
     "arabic": {"__TITLE__": "אהלא וסהלא", "__SPLASH_LOGO__": "/static/logo-intro.svg",
                "__SPLASH_ALT__": "אהלא וסהלא, בית הספר ללימוד השפה הערבית", "__START_LABEL__": "יאללה נבלש",
                "__TAGLINE__": "מדברים ערבית, ומקבלים משוב על כל צליל",
-               "__APP_NAME__": "אהלא  וסהלא", "__THEME_COLOR__": "#4B6A2C", "__MANIFEST__": "/static/manifest.webmanifest"},
+               "__APP_NAME__": "אהלא  וסהלא", "__THEME_COLOR__": "#C8103E", "__MANIFEST__": "/static/manifest.webmanifest"},
     "math": {"__TITLE__": "מתמטיקה בכיף", "__SPLASH_LOGO__": "/static/logo-math.svg",
              "__SPLASH_ALT__": "מתמטיקה בכיף, המורה הפרטי למתמטיקה", "__START_LABEL__": "יאללה נתחיל",
              "__TAGLINE__": "מתרגלים מתמטיקה, ומקבלים עזרה בכל צעד",

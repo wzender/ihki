@@ -2486,7 +2486,7 @@ def test_each_class_topic_opens_on_its_own_screen():
         assert c.get("/static/logo-math.svg").status_code == 200
         # its installed app has its own name, colour and start page; Arabic keeps the static manifest
         assert '<meta name="theme-color" content="#000000">' in math and 'href="/math/manifest.webmanifest"' in math
-        assert '"__' not in math and '<meta name="theme-color" content="#4B6A2C">' in c.get("/").text
+        assert '"__' not in math and '<meta name="theme-color" content="#C8103E">' in c.get("/").text
         assert re.search(r'<script src="/static/math\.js\?v=[0-9a-f]{7}" defer>', math)   # the path's script, stamped
         assert 'href="/static/manifest.webmanifest"' in c.get("/").text
         installed = c.get("/math/manifest.webmanifest")
