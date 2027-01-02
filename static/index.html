@@ -28,11 +28,8 @@
   --f-ar:"Noto Naskh Arabic","Geeza Pro","Arabic Typesetting","Traditional Arabic",serif;
   --f-ipa:"Noto Sans Mono","DejaVu Sans Mono",ui-monospace,monospace;
 }
-@media (prefers-color-scheme: dark){:root{
-  --bg:#1B1420; --surface:#261C2C; --ink:#F4ECF2; --muted:#B5A6BC; --line:#43304A;
-  --olive:#FF7C9C; --olive-deep:#E85A7E; --on-olive:#1B0A12; --olive-soft:#4A2233;
-  --sumac:#E77B87; --sumac-bg:#3A1E23; --ok:#6CC08A; --ok-bg:#1C3324; --amber:#E0B45A; --amber-bg:#3A2F17; --orange:#F2A04A;
-  color-scheme:dark}}
+/* one look for everyone, the school's light colours, whatever the phone's own mode */
+:root{color-scheme:light}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
@@ -341,7 +338,6 @@ body[data-view=verbs] #vids{max-width:none;gap:6px;margin-top:0}
    pair turns green and stays open. The cord, the imam and the tassel are those of "פועל זמני", grown to the screen. */
 /* יאללה נדבר: the tutor chat, laid out like WhatsApp: the tutor's messages at the right, the student's (green) at the left */
 :root{--tc-wall:#EFE7DD; --tc-in:#FFFFFF; --tc-out:#D9FDD3; --tc-head:#B80E39; --tc-fix:#FFF6D6}
-@media (prefers-color-scheme: dark){:root{--tc-wall:#0B141A; --tc-in:#202C33; --tc-out:#005C4B; --tc-head:#202C33; --tc-fix:#3A2F17}}
 
 /* מרוץ גמלים: the teacher's projector game */
 body.camel-race{overflow:hidden}
@@ -911,7 +907,6 @@ svg.head{width:100%;height:auto;display:block}
 @media (max-width:410px){.verb-choices{grid-template-columns:1fr}.verb-shell{padding:12px}.verb-choice{min-height:62px}}
 /* "בונים עם איתן" (levels 6–8): each of אותיות איתן keeps one colour, in the Arabic and in the Hebrew beside it */
 :root{--e-a:#7A4BB0;--e-t:#1D6BB0;--e-y:#0B7A85;--e-n:#B25400;--e-s:#B0306E}
-@media (prefers-color-scheme: dark){:root{--e-a:#B898E8;--e-t:#74B4EE;--e-y:#5CCBD3;--e-n:#F2A04A;--e-s:#EE8CC0}}
 html.a11y-contrast{--e-a:#d8b4ff;--e-t:#8fd0ff;--e-y:#70ff9b;--e-n:#ffb45b;--e-s:#ff9ad5}
 .e-a{--e:var(--e-a)}.e-t{--e:var(--e-t)}.e-y{--e:var(--e-y)}.e-n{--e:var(--e-n)}
 .eitan-p{color:var(--e);font-weight:800}.eitan-s{color:var(--e-s);font-weight:800}
@@ -2089,7 +2084,6 @@ body.quiet :is(#mic,#playMine,#driveBtn,.phone-btn),body.driving :is(#quietBtn,#
 
 /* ---- the path as a list (a preview, html[data-look=new]: drawPathList); the school's colours are everyone's ---- */
 :root{--pl-head:#FFBFD0; --pl-card:#FFD0DC; --pl-talk:#C8EEE8}
-@media (prefers-color-scheme: dark){:root{--pl-head:#4A2233; --pl-card:#3A2030; --pl-talk:#1F4540}}
 .path.list{background:none;display:flex;flex-direction:column;gap:8px;margin:4px auto 150px;border-radius:22px}
 .pl-band{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:118px;max-width:460px;padding:14px;border-radius:22px;background:var(--pl-head);margin:0 auto 8px}
 .pl-band::before,.pl-band::after{content:"";position:absolute;width:86px;height:86px;border-radius:50%}
@@ -12852,7 +12846,7 @@ $("labSweep").onclick=async()=>{
 try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{ if(labSweepRes&&!$("labSweepBox").hidden) drawSweep(labSweepRes); }); }catch{}
 function drawSweep(d){
   $("labSweepBox").hidden=false;
-  const ramp=SWEEP_RAMP[matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"];
+  const ramp=SWEEP_RAMP["light"];
   const all=d.settings, rows=all.filter(r=>r.quality!=null), best=rows[0], cur=all.find(r=>r.key===d.current);
   const name=r=>`${r.pool} · חלון ${sweepWin(r.window)}`;
   const qs=rows.map(r=>r.quality), qlo=Math.min(...qs), qhi=Math.max(...qs);
