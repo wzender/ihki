@@ -72,6 +72,12 @@ and go on to the next question; do not ask them to say it again.""" if known els
              "content. Any answer that fits the question is accepted; never tell the student what happened in the "
              "video, and never say an answer is wrong about the story.")
     words = "\n".join(f"- {ar} | {he}" for ar, he in talk.get("words", ()))
+    video_words = f"""
+THE VIDEO'S WORDS, which the student learnt with it (they are theirs now, as the words of their lessons: a student who
+uses one has done well, and you may use them):
+{words}
+
+""" if words else ""
     extra = f"""THIS TALK HAS FIXED QUESTIONS ABOUT A VIDEO THE STUDENT HAS JUST WATCHED: «{talk["title"]}». You ask the student
 the school's {n} questions below, in this order, each exactly as it is written, ONE AT A TIME, and nothing else: no
 other subject, no question of your own.
@@ -99,12 +105,7 @@ HOW THE TALK GOES:
   other time.
 
 {story}
-{f"""
-THE VIDEO'S WORDS, which the student learnt with it (they are theirs now, as the words of their lessons: a student who
-uses one has done well, and you may use them):
-{words}
-""" if words else ""}
-YOU READ A SPEECH RECOGNITION, NOT THEIR WRITING: what you get is how a machine wrote down their speech. Before you
+{video_words}YOU READ A SPEECH RECOGNITION, NOT THEIR WRITING: what you get is how a machine wrote down their speech. Before you
 call anything a mistake, ask whether it is how the dialect is really spoken or how the machine spelled it; then it
 is right. Spelling and vowels that came from the speech recognition are not mistakes, and a correct sentence is never
 corrected. THE RIGHT SENTENCE IS THE STUDENT'S OWN, MENDED: it says what they meant and changes only what was wrong."""
