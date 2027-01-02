@@ -6957,6 +6957,7 @@ function show(p,wait){   // wait: do not record until the microphone button is p
   // read phrases (workbook, Arabic -> Hebrew): the transliteration is the prompt and the Hebrew is the answer
   const note=!cur.read&&cur.he.match(/^(.*\S)\s*\(([^()]+)\)$/);   // "פתח (עבר, עתיד)": the brackets are a note under the word
   setTr($("prompt"),cur.read?cur.tr:note?note[1]:cur.he); if(note) $("prompt").append(mark("note",note[2]));
+  else if(!cur.read&&cur.to) $("prompt").append(mark("note",cur.to==="m"?"לגבר":"לאישה"));   // שלומך, לך: the Arabic says to whom (phrases.said_to)
   const c=categoryOf(daily?cur.cat:cat), mine=topic.includes(cur.id);   // a topic or game may name its items and its own task
   $("card").classList.toggle("bubblemode",!!c.bubble);
   document.body.classList.toggle("bubble-game",!!c.bubble);

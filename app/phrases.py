@@ -11,6 +11,8 @@ Conventions (Palestinian urban speech as the main form):
   Emphatics are written with ˤ (sˤ tˤ dˤ ðˤ), long vowels with ː.
   Geminates are written doubled; the tokenizer collapses them for CTC.
 """
+import re
+
 from .arabic_diacritics import point_arabic
 from .grammar import day2_phrases
 from . import course
@@ -201,6 +203,27 @@ def phrase_by_id(phrase_id: int) -> dict | None:
 serve(_COURSE_START)
 
 
+_TO_NOTE = re.compile(r"\((לגבר|לאישה|לאשה|לרבים)")
+_TO_M = re.compile(r"(?:\u05b7|[אוי][\u05bc\u05b9]?)-כּ(?![\u05b0-\u05c7א-ת])")          # חַאלַ-כּ, אַבּוּ-כּ
+_TO_F = re.compile(r"(?:[\u05b5\u05b4]-כּ(?![\u05b0-\u05c7א-ת])|-כִּי(?![א-ת]))")          # חַאלֵ-כּ, אַבּוּ-כִּי
+_YOU_M = re.compile(r"(?<![א-ת\u05b0-\u05c7])אִנְתֵ(?![א-ת\u05b0-\u05c7])")
+_YOU_F = re.compile(r"(?<![א-ת\u05b0-\u05c7])אִנְתִי(?![א-ת])")
+
+
+def said_to(he: str, tr: str) -> str | None:
+    """"m" or "f" when the Hebrew does not say whether "you" is a man or a woman and the Arabic does.
+
+    Hebrew without niqqud writes שלומך, לך, אותך the same to both; the Arabic ending (-ַכּ to a man, -ֵכּ to a woman)
+    tells them apart. None when the Hebrew already carries its note, when the Arabic speaks to both (a dialogue) or
+    to neither."""
+    if not tr or _TO_NOTE.search(he):
+        return None
+    m, f = bool(_TO_M.search(tr)), bool(_TO_F.search(tr))
+    if m == f or (m and _YOU_F.search(tr)) or (f and _YOU_M.search(tr)):      # the pronoun alone is no reason: את is clear
+        return None
+    return None if m and re.search(r"(?<![א-ת])אתה(?![א-ת])", he) else "m" if m else "f"
+
+
 def public_phrases(compiled: "course.Compiled | None" = None):
     """What the frontend needs: no IPA, first variant's Arabic as the model answer.
 
@@ -213,6 +236,7 @@ def public_phrases(compiled: "course.Compiled | None" = None):
     return [
         {"id": p["id"], "cat": p["cat"], "he": p["he"], "tr": p["tr"], "ar": p["variants"][0][0],
          "ar_pointed": point_arabic(*p["variants"][0]),
-         **{k: p[k] for k in ("grp", "pron", "neg", "listed", "seq", "read", "unlock", "binyan", "gizra", "speaker", "he_say") if k in p}}
+         **{k: p[k] for k in ("grp", "pron", "neg", "listed", "seq", "read", "unlock", "binyan", "gizra", "speaker", "he_say") if k in p},
+         **({"to": to} if (to := None if p.get("read") else said_to(p["he"], p["tr"])) else {})}
         for p in bank if p["cat"] in shown
     ]

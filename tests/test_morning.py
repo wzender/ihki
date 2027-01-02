@@ -229,3 +229,16 @@ def test_a_lesson_not_written_yet_talks_about_the_last_written_lesson_before_it(
     monkeypatch.setattr(morning, "through", lambda lesson, lessons: lessons[:lessons.index(lesson) + 1] if lesson in lessons else [])
     assert morning.current_lesson("99.2", []) == last
     assert morning.current_lesson(last, []) == last and morning.current_lesson(None, []) == ids[0]
+
+
+def test_a_hebrew_prompt_says_whether_you_is_a_man_or_a_woman_when_only_the_arabic_tells():
+    # feedback #147: שלומך, לך, אותך are written the same to a man and to a woman
+    from app.phrases import public_phrases, said_to
+    assert said_to("מה שלומך?", "כִּיף חַאלַ-כּ?") == "m" and said_to("מה שלומך?", "כִּיף חַאלֵ-כּ?") == "f"
+    assert said_to("אביך בבית?", "אַבּוּ-כּ פִי אֵלְבֵּית?") == "m" and said_to("אביך בבית?", "אַבּוּ-כִּי פִי אֵלְבֵּית?") == "f"
+    assert said_to("מה שלומך? (לגבר)", "כִּיף חַאלַ-כּ?") is None            # the sentence's own note is enough
+    assert said_to("בן כמה אתה?", "קַדֵّיש עֹמְרַ-כּ?") is None              # אתה already says it
+    assert said_to("מה שמך? ומה שמך?", "שוּ אִסְמַ-כּ? וּשוּ אִסְמֵ-כּ?") is None   # a dialogue speaks to both
+    assert said_to("אני מירושלים", "אַנַא מִן אֵלְקֻדְס") is None and said_to("שמכם", "אִסֵםְ-כֹּם") is None
+    shown = public_phrases()
+    assert any(p.get("to") for p in shown) and not any(p.get("to") for p in shown if p.get("read"))
