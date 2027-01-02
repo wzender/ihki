@@ -1570,6 +1570,8 @@ def test_a_student_attaches_a_screenshot_and_the_feedback_tab_shows_it(site):
     (note,) = site.auth.notes
     data, mime = site.auth.images[note["image"]]
     assert note["message"] == "המסך נתקע" and mime == "image/jpeg" and data[:3] == b"\xff\xd8\xff"
+    # the note carries the build the page was served from: "1a2b3c4 · 2027-01-02 06:11"
+    assert re.fullmatch(r"[0-9a-f]{7} · \d{4}-\d\d-\d\d \d\d:\d\d", note["version"]), note["version"]
     seen = site("boss@x.com", SEE_SHOT)
     assert seen["count"] == "חדש אחד" and seen["shot"] == [1600, 800, True] and not seen["inFlags"]
 

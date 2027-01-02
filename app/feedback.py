@@ -43,6 +43,7 @@ MIGRATE_FEEDBACK = ("alter table public.feedback add column if not exists replie
 MIGRATE_FEEDBACK_IMAGE = ("alter table public.feedback add column if not exists image text not null default ''; "
                           "notify pgrst, 'reload schema';")
 
+MAX_VERSION = 40      # the page's build stamp: "1a2b3c4 · 2027-01-02 06:11" (main.build_version)
 MAX_IMAGE = 2 * 1024 * 1024   # the page shrinks a screenshot to a JPEG of a few hundred KB; this is the ceiling
 IMAGE_TYPES = {"image/jpeg": ("jpg", (b"\xff\xd8\xff",)), "image/png": ("png", (b"\x89PNG\r\n\x1a\n",)),
                "image/webp": ("webp", (b"RIFF",))}
@@ -76,7 +77,7 @@ def clean(body: object) -> dict:
     if not message and rating is None:
         raise FeedbackError("כתבו כמה מילים או בחרו דירוג")
     return {"kind": kind, "rating": rating, "message": message, "screen": _text(body.get("screen"), 40),
-            "item": _text(body.get("item"), MAX_CONTEXT), "version": _text(body.get("version"), 20)}
+            "item": _text(body.get("item"), MAX_CONTEXT), "version": _text(body.get("version"), MAX_VERSION)}
 
 
 def screenshot(value: object) -> tuple[bytes, str, str] | None:
@@ -133,7 +134,7 @@ def tutor_note(body: object, scenario: str, model: str) -> dict:
     tail = f" · ערבית מדוברת {spoken}/5 · {model}"
     item = _text(scenario, MAX_CONTEXT - len(tail)) + tail
     return {"kind": TUTOR_KIND, "rating": quality, "message": message, "screen": "tutor", "item": item,
-            "version": _text(body.get("version"), 20)}
+            "version": _text(body.get("version"), MAX_VERSION)}
 
 
 # A sign-in problem, sent from the opening screen by someone who cannot get in (no session, so no account to name it
@@ -169,7 +170,7 @@ def login_note(body: object) -> dict:
     browser = re.sub(r"[^\w .()/-]", "", _text(body.get("browser"), 40))
     item = " · ".join(filter(None, [LOGIN_REASONS[reason], state, browser]))
     return {"kind": "problem", "rating": None, "message": message, "screen": LOGIN_SCREEN,
-            "item": _text(item, MAX_CONTEXT), "version": _text(body.get("version"), 20), "email": email}
+            "item": _text(item, MAX_CONTEXT), "version": _text(body.get("version"), MAX_VERSION), "email": email}
 
 
 # A request to join a class, from an account that signed in and is in none: its name, a phone and the class or
@@ -195,7 +196,7 @@ def join_note(body: object) -> dict:
         raise FeedbackError(f"עד {MAX_MESSAGE} תווים")
     item = " · ".join(filter(None, ["בקשת הצטרפות", name, phone, class_name and f"כיתה: {class_name}"]))
     return {"kind": "problem", "rating": None, "message": message, "screen": JOIN_SCREEN,
-            "item": _text(item, MAX_CONTEXT), "version": _text(body.get("version"), 20),
+            "item": _text(item, MAX_CONTEXT), "version": _text(body.get("version"), MAX_VERSION),
             "details": {"name": name, "phone": phone, "class_name": class_name}}
 
 

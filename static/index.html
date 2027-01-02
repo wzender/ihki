@@ -2990,6 +2990,9 @@ try{ if((localStorage.getItem("ihki.student")==="1"||/[?&](view=daily\b|video=)/
 <script src="/static/letters.js?v=__ASSET_V__"></script>   <!-- אותיות הגרון (app/letters.py) -->
 <script>
 const $=id=>document.getElementById(id);
+// the build this page was served from (main.build_version): it goes with every feedback note, so a note about something
+// already fixed is told from one about the fix itself
+const APP_VERSION="__VERSION__".replace(/ UTC$/,"");
 /* Sign-in: Google through Supabase. The server fills the two values in; when they are empty (no project configured) the app is open. */
 const AUTH_URL="__SUPABASE_URL__", AUTH_KEY="__SUPABASE_KEY__";
 const sb=AUTH_URL&&window.supabase?supabase.createClient(AUTH_URL,AUTH_KEY):null;
@@ -4862,7 +4865,7 @@ function tcFeedback(){
     send.disabled=true; note.textContent="שולח…";
     try{
       const res=await api("/api/tutor/feedback",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({id,...answers,message:text.value})});
+        body:JSON.stringify({id,...answers,message:text.value,version:APP_VERSION})});
       const d=await res.json().catch(()=>({}));
       if(!res.ok) throw new Error(d.detail||"השליחה נכשלה");
       box.replaceChildren(mark("","תודה! המשוב נשלח 🙏","p"));
@@ -8892,7 +8895,7 @@ function initLoginHelp(){
     note.classList.remove("bad"); send.disabled=true; note.textContent="שולח…";
     try{
       const res=await fetch("/api/feedback/login",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({reason,email,message,state:loginState().join(","),browser:browserName(),website:$("loginHelpSite").value})});
+        body:JSON.stringify({reason,email,message,state:loginState().join(","),browser:browserName(),website:$("loginHelpSite").value,version:APP_VERSION})});
       const data=await res.json().catch(()=>({}));
       if(!res.ok){ note.classList.add("bad"); note.textContent=data.detail||"השליחה נכשלה. נסו שוב, או פנו למורה."; send.disabled=false; return; }
       note.textContent=`תודה! ההודעה הגיעה לצוות. נבדוק ונחזור אליכם לכתובת ${email} 🙏`; send.hidden=true;
@@ -8925,7 +8928,7 @@ function initJoin(){
     note.classList.remove("bad"); send.disabled=true; note.textContent="שולח…";
     try{
       const res=await api("/api/join-request",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name,phone,class_name:$("joinClass").value.trim(),message:$("joinText").value.trim()})});
+        body:JSON.stringify({name,phone,class_name:$("joinClass").value.trim(),message:$("joinText").value.trim(),version:APP_VERSION})});
       const data=await res.json().catch(()=>({}));
       if(!res.ok){ note.classList.add("bad"); note.textContent=data.detail||"השליחה נכשלה. נסו שוב."; send.disabled=false; return; }
       note.textContent=`הבקשה נשלחה למשרד 🙏 כשתצורפו לכיתה, היכנסו שוב עם ${data.email||ME_EMAIL}.`; send.hidden=true;
@@ -8935,7 +8938,7 @@ function initJoin(){
 initJoin();
 function feedbackContext(){
   const nav=document.querySelector("#nav [aria-current=page]");
-  return {screen:(nav?.dataset.view||"path")||"path", item:(document.getElementById("lessonName")?.textContent||"").trim()+(document.getElementById("catName")?.textContent?" · "+document.getElementById("catName").textContent.trim():"")};
+  return {version:APP_VERSION, screen:(nav?.dataset.view||"path")||"path", item:(document.getElementById("lessonName")?.textContent||"").trim()+(document.getElementById("catName")?.textContent?" · "+document.getElementById("catName").textContent.trim():"")};
 }
 function initFeedback(){
   const btn=$("feedbackBtn"), dlg=$("feedbackDlg"), form=$("feedbackForm"), note=$("feedbackNote"), send=$("feedbackSend");
@@ -9136,6 +9139,7 @@ function feedbackItem(r,onBoard){   // one note: who and where, the message, the
   const tutorModel=r.screen==="tutor"&&(r.item||"").split(" · ").pop();   // a note on a יאללה נדבר conversation ends with its model
   if(tutorModel) head.append(mark("fb-model","מודל: "+tutorModel,"span"));
   head.append(mark("flag-kind",r.screen==="login"?"🔐 בעיית כניסה":r.screen==="join"?"🙋 בקשת הצטרפות":FEEDBACK_KINDS[r.kind]||r.kind),mark("",r.rating?"★".repeat(r.rating):""),mark("",r.email),mark("",[r.screen,r.item].filter(Boolean).join(" · ")),mark("",new Date(r.created_at).toLocaleString("he-IL")));
+  if(r.version) head.append(mark("fb-model","גרסה "+r.version,"span"));
   item.append(head);
   if(r.message) item.append(mark("fb-msg",r.message,"p"));
   if(r.image) item.append(feedbackImage(r));
