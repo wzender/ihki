@@ -330,3 +330,24 @@ def test_the_word_bank_is_read_and_a_topic_put_in_it_through_a_change(mcp):
     after = call("get_word_bank", level=1, lesson="1")["lessons"][0]
     assert {t["id"]: t["by"] for t in after["topics"]} == {**by, "l1-say": "set"}
     assert call("get_word_bank", level=99)["ok"] is False
+
+
+def test_a_rafiq_talk_is_written_through_the_course_tools_with_its_preview(mcp):
+    auth, store, call = mcp
+    made = call("prepare_course_change", operation="add_topic",
+                change={"level": 1, "n": 1, "tid": "talk", "name": "שיחה על הסרטון", "kind": "talk",
+                        "talk": {"videos": [{"title": "חלק 1", "url": "https://vimeo.com/1/abc"}], "words": ["new"]}})
+    assert made["ok"] and made["summary"]["topics_added"] == 1
+    assert call("publish_course_change", approval_id=made["approval_id"])["ok"]
+    asked = call("prepare_course_change", operation="add_items",
+                 change={"cat": "l1-talk", "items": [{"he": "מה שמך?", "tr": "שוּ אִסְמַ-כּ?", "answer": "اسمي داود."}]})
+    assert asked["ok"] and asked["summary"]["items_added"] == 1 and asked["items_after"][0]["answer"] == "اسمي داود."
+    assert call("publish_course_change", approval_id=asked["approval_id"])["ok"]
+    got = call("get_course_topic", cat="l1-talk")
+    assert got["topic"]["kind"] == "talk" and got["topic"]["talk"]["words"] == ["new"] and got["items"][0]["he"] == "מה שמך?"
+    lesson = call("get_course_outline", level=1)["levels"][0]["lessons"][0]
+    (t,) = [t for t in lesson["topics"] if t["kind"] == "talk"]
+    assert t["size"] == 1 and t["talk"] == {"videos": 1, "story": False, "words": ["new"]}
+    refused = call("prepare_course_change", operation="add_topic",
+                   change={"level": 1, "n": 1, "tid": "t2", "name": "x", "kind": "talk", "talk": {"words": ["nope"]}})
+    assert refused["ok"] is False and "talk.words" in refused["error"]

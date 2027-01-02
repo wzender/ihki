@@ -4139,7 +4139,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
                 "stt": eleven_hears(user), "live": eleven_calls(user) and bool(key and male), "voice_missing": missing,
                 "chatgpt": chatgpt_talks(user), "chatgpt_key": bool(keys.get("OPENAI_API_KEY")),
                 # the talks of fixed questions about a video (a trial, with the managers' Rafiq)
-                "video_talks": video_talks.shown(video_embed) if chatgpt_talks(user) else [],
+                "video_talks": video_talks.shown(video_embed, preview_of(user) or course_versions.course.current()) if chatgpt_talks(user) else [],
                 "daily_limit": limit,
                 "left": None if limit is None else max(0, limit - t.started(student, day, seed)),
                 "morning": has_permission(user, "tutor.morning") if app.state.auth else True,
@@ -4191,7 +4191,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             own = body.get("partner") == "rafiq" and chatgpt_talks(user)   # ChatGPT opens the call itself
             if own:   # שיחה יומית עם רפיק: the same plan, with Rafiq
                 p = {**p, "who": morning.RAFIQ, "ar": morning.RAFIQ_AR, "she": False}
-            talk = video_talks.BY_ID.get(str(body.get("talk") or "")) if own else None
+            talk = video_talks.find(str(body.get("talk") or ""), preview_of(user) or course_versions.course.current()) if own else None
             sc = video_talks.scenario(p, talk) if talk else morning.scenario(p)   # the school's questions about a video
         student, day, limit, seed = tutor_day(user)
         try:
@@ -4818,7 +4818,7 @@ def create_app(scorer: Scorer | None = None, tts: SawtakTTS | None = None,
             _, topic = course_versions.course_draft._find_topic(doc, cat)
             compiled = course_versions.course.compile_course(doc)
             return {"of": "draft" if row else "published", "updated_at": row["updated_at"] if row else None,
-                    "topic": topic, "phrases": [p for p in compiled.phrases if p["cat"] == cat],
+                    "topic": topic, "phrases": [p for p in compiled.all_phrases if p["cat"] == cat],
                     "guessed": compiled.guessed.get(cat, [])}
         return course_call(read)
 

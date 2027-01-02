@@ -51,8 +51,8 @@ import difflib
 from . import course, workbook
 from .course import CourseError
 
-EDITABLE_ITEM = ("he", "ar", "tr", "he_say")
-TOPIC_FIELDS = ("name", "ordered", "unit", "task", "write", "story", "dialogue", "word_bank")
+EDITABLE_ITEM = ("he", "ar", "tr", "he_say", "answer")   # answer: a talk question's sample answer
+TOPIC_FIELDS = ("name", "ordered", "unit", "task", "write", "story", "dialogue", "word_bank", "talk")
 
 
 MAX_VOICES = 4
@@ -226,6 +226,10 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
             topic["story"] = _story(op["story"])
         if op.get("word_bank") is not None:
             topic["word_bank"] = _word_bank(op["word_bank"])
+        if topic["kind"] == "talk":   # Rafiq's questions about a video: its videos, story and word topics
+            topic["talk"] = course.talk_fields(op.get("talk"))
+        elif op.get("talk") is not None:
+            raise CourseError("talk שייך רק לנושא מסוג talk (שיחת רפיק על סרטון)")
         if topic["kind"] not in course.NO_ITEMS:
             topic["items"] = []
         at = op.get("at")
@@ -238,8 +242,12 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
                 topic.pop("story", None)
             else:
                 topic["story"] = _story(op["story"])
+        if "talk" in op:   # the given fields replace the talk's; the others stay
+            if topic["kind"] != "talk" or not isinstance(op["talk"], dict):
+                raise CourseError("talk שייך רק לנושא מסוג talk, והוא אובייקט: videos, story, words")
+            topic["talk"] = course.talk_fields({**topic.get("talk", {}), **op["talk"]})
         for k in TOPIC_FIELDS:
-            if k in op and k != "story":
+            if k in op and k not in ("story", "talk"):
                 if op[k] in (None, "", {}):
                     topic.pop(k, None)
                 else:
@@ -406,7 +414,7 @@ def apply(doc: dict, op: dict) -> tuple[dict, dict]:
     else:
         raise CourseError(f"פעולה לא מוכרת: {kind}")
     compiled = course.compile_course(new)   # every change leaves a course that compiles, or is refused
-    report = {"cat": cat, "items": [p for p in compiled.phrases if p["cat"] == cat],
+    report = {"cat": cat, "items": [p for p in compiled.all_phrases if p["cat"] == cat],
               "guessed": compiled.guessed.get(cat, [])} if cat else {"cat": None, "items": [], "guessed": []}
     if pe_left is not None:
         report["pe_dagesh_left"] = pe_left
@@ -482,17 +490,17 @@ def _expand(topic: dict, cat: str):
 
 # ---- what a draft changes --------------------------------------------------------------------------------------
 
-COMPARED = ("he", "tr", "variants", "he_say", "speaker", "voice", "read")
+COMPARED = ("he", "tr", "variants", "he_say", "speaker", "voice", "read", "answer")
 
 
 def diff(old: dict, new: dict) -> dict:
     """What `new` changes against `old`: lessons written or no longer written, topics added, deleted, renamed or moved,
     and items (by id) added, changed, moved and deleted, with the words `new` reads by rule."""
     a, b = course.compile_course(old), course.compile_course(new)
-    old_cats, new_cats = {c["id"]: c for c in a.categories}, {c["id"]: c for c in b.categories}
-    old_p, new_p = {p["id"]: p for p in a.phrases}, {p["id"]: p for p in b.phrases}
+    old_cats, new_cats = {c["id"]: c for c in a.all_categories}, {c["id"]: c for c in b.all_categories}
+    old_p, new_p = {p["id"]: p for p in a.all_phrases}, {p["id"]: p for p in b.all_phrases}
     order = lambda cats: {c["id"]: k for k, c in enumerate(c for c in cats)}
-    old_order, new_order = order(a.categories), order(b.categories)
+    old_order, new_order = order(a.all_categories), order(b.all_categories)
     written = lambda lessons: {l["id"] for l in lessons if not l.get("soon")}
 
     def item(p):
@@ -503,8 +511,8 @@ def diff(old: dict, new: dict) -> dict:
     kept_order = set()
     for cat in {p["cat"] for p in new_p.values()}:
         common = old_p.keys() & new_p.keys()
-        was = [p["id"] for p in a.phrases if p["cat"] == cat and p["id"] in common and new_p[p["id"]]["cat"] == cat]
-        now = [p["id"] for p in b.phrases if p["cat"] == cat and p["id"] in common and old_p[p["id"]]["cat"] == cat]
+        was = [p["id"] for p in a.all_phrases if p["cat"] == cat and p["id"] in common and new_p[p["id"]]["cat"] == cat]
+        now = [p["id"] for p in b.all_phrases if p["cat"] == cat and p["id"] in common and old_p[p["id"]]["cat"] == cat]
         for block in difflib.SequenceMatcher(None, was, now, autojunk=False).get_matching_blocks():
             kept_order.update(was[block.a:block.a + block.size])
     changed, moved = [], []

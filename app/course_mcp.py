@@ -35,8 +35,21 @@ CHANGE_HELP = (
     "replace_topic_items {cat, items: [{he, ar | tr, he_say?}]} (a whole topic from a revised workbook page: each "
     "incoming item is matched to an existing one by its Hebrew, and its place, and keeps its id and key, so its "
     "learners' progress; unmatched existing items are deleted); set_generator {cat, args} (a conjugation table's word "
-    "list, as get_course_topic shows it); add_topic {level, n, tid, name, kind: learn|match|say|read|write, ordered?, "
-    "at?, story?, unit?, word_bank?}; update_topic {cat, name?, ordered?, story?, unit?, word_bank?} (word_bank "
+    "list, as get_course_topic shows it); add_topic {level, n, tid, name, kind: learn|match|say|read|write|talk, ordered?, "
+    "at?, story?, unit?, word_bank?, talk?}; update_topic {cat, name?, ordered?, story?, unit?, word_bank?, talk?} ("
+    "kind talk is a Rafiq talk about a video (שיחת רפיק על סרטון): Rafiq, the spoken daily talk, asks the student the "
+    "topic's questions aloud, in order, one at a time, encourages, corrects gently and sums up; those rules are the "
+    "app's and the same for every talk. Its items are the questions: {he: the question in Hebrew, ar | tr: the "
+    "question in Arabic (Hebrew letters are read by rule, no dictionary needed), answer?: a short sample answer in "
+    "Arabic, for Rafiq alone, to judge the content; write in it \"כל תשובה הגיונית מתקבלת\" for an open or personal "
+    "question}. Its `talk` is {videos: [{title, url}] (the video's parts, watched before the talk; up to 6), story?: "
+    "what happens in the video, in any language, words?: [tids of the same lesson's topics whose words the video "
+    "taught, e.g. [\"h1new\"]; Rafiq may use them]}; on update_topic the given talk fields replace those fields. "
+    "E.g. add_topic {\"level\": 6, \"n\": 2, \"tid\": \"talk\", \"name\": \"אלחִכּואתי והדוד\", \"kind\": \"talk\", "
+    "\"talk\": {\"videos\": [{\"title\": \"חלק 1\", \"url\": \"https://vimeo.com/...\"}], \"words\": [\"h1new\"]}}, then "
+    "add_items with the questions. A talk topic is no station of the learners' path and is not practised or scored; "
+    "it is offered in שיחה יומית עם רפיק to whoever has that feature, from the draft in תצוגה כתלמיד and to everyone "
+    "with it once a version is published. word_bank "
     "true/false puts the topic's items in the app's word bank, מילים ופעלים ‣ מילים, or takes them out; null goes back "
     "to the default: a word list or a topic whose unit is \"מילה\" is in it, others are not; get_word_bank shows it. "
     "story marks the topic a story on the learners' path: "
@@ -83,7 +96,8 @@ CHANGE_HELP = (
 def _item(p: dict) -> dict:
     """A compiled sentence as a chat shows it: no pronunciations."""
     return {"id": p["id"], "key": p["key"], "he": p["he"], "tr": p["tr"], "ar": p["variants"][0][0] if p.get("variants") else "",
-            **({"he_say": p["he_say"]} if p.get("he_say") else {}), **({"speaker": p["speaker"]} if p.get("speaker") else {})}
+            **({"he_say": p["he_say"]} if p.get("he_say") else {}), **({"speaker": p["speaker"]} if p.get("speaker") else {}),
+            **({"answer": p["answer"]} if p.get("answer") else {})}
 
 
 def _summary(d: dict) -> dict:
@@ -215,7 +229,7 @@ def register(tool: Callable, *, app, actor: Callable[[], dict | None], limiter, 
             stored = {k: v for k, v in topic.items() if k not in ("items", "ids")}
             return {"ok": True, "of": "draft" if row else "published",
                     "updated_at": row["updated_at"] if row else None, "topic": {"cat": cat, **stored},
-                    "items": [_item(p) for p in compiled.phrases if p["cat"] == cat],
+                    "items": [_item(p) for p in compiled.all_phrases if p["cat"] == cat],
                     "guessed": compiled.guessed.get(cat, [])}
         return await guarded(run)
 

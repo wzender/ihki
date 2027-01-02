@@ -5,6 +5,9 @@ TALKS lists them: {"id", "lesson" (the lesson the video belongs to), "title",
 "questions": [(Arabic, Hebrew, a short sample answer or "")], "words": [(Arabic, Hebrew)] of the video,
 "story": what happens in the video, for judging an answer's content (empty: only its Arabic is judged),
 "videos": [(title, url)], which the student watches before the talk}.
+The school writes its own in the course's workbook, as a topic of kind "talk" (course.py; through the MCP's course
+tools): `talks` reads them from a compiled course and puts them before the ones written here, which stay only for a
+lesson the course has no talk for.
 `scenario` turns the day's plan and a talk into a scenario as tutor.system_prompt reads one, in place of the daily
 talk's free conversation."""
 from __future__ import annotations
@@ -39,14 +42,37 @@ TALKS = [
                ("مات / يموت على", "אהב מאוד"), ("بلع / يبلع ريقه", "בלע רוק"), ("بشرط", "בתנאי"),
                ("دبّر / يدبّر", "השיג, סידר"), ("شاف / يشوف حاله", "נהיה מרוצה מעצמו"), ("راحت عليك", "הפסדת")]},
 ]
-BY_ID = {t["id"]: t for t in TALKS}
 
 
-def shown(embed=lambda url: url) -> list[dict]:
+def talks(compiled=None) -> list[dict]:
+    """Every talk: the course's talk topics (of `compiled`, a course.Compiled: the published course, or the draft a
+    manager previews), then the ones written here for lessons the course has no talk for. A talk topic with no
+    question yet is not offered."""
+    out = []
+    if compiled is not None:
+        by_cat: dict[str, list[dict]] = {}
+        for p in compiled.phrases:
+            by_cat.setdefault(p["cat"], []).append(p)
+        for c in compiled.talk_categories:
+            questions = [(p["variants"][0][0], p["he"], p.get("answer", "")) for p in compiled.talk_phrases if p["cat"] == c["id"]]
+            if not questions:
+                continue
+            out.append({"id": c["id"], "lesson": c["lesson"], "title": c["name"], "story": c["talk"]["story"],
+                        "videos": [(v["title"], v["url"]) for v in c["talk"]["videos"]], "questions": questions,
+                        "words": [(p["variants"][0][0], p["he"]) for cat in c["talk"]["words"] for p in by_cat.get(cat, ())]})
+    written = {t["lesson"] for t in out}
+    return out + [t for t in TALKS if t["lesson"] not in written]
+
+
+def find(talk_id: str, compiled=None) -> dict | None:
+    return next((t for t in talks(compiled) if t["id"] == talk_id), None)
+
+
+def shown(embed=lambda url: url, compiled=None) -> list[dict]:
     """The talks as the page lists them; `embed` makes a video's player address of its link."""
     return [{"id": t["id"], "lesson": t["lesson"], "title": t["title"], "questions": len(t["questions"]),
              "videos": [{"id": f"talk-{t['id']}-{i}", "title": title, "url": url, "embed": embed(url)}
-                        for i, (title, url) in enumerate(t.get("videos", ()), 1)]} for t in TALKS]
+                        for i, (title, url) in enumerate(t.get("videos", ()), 1)]} for t in talks(compiled)]
 
 
 def turns(talk: dict) -> int:
@@ -88,7 +114,7 @@ THE {n} QUESTIONS:
 HOW THE TALK GOES:
 - Opening: one short greeting, and at once question 1.
 - NEVER GO ON TO THE NEXT QUESTION BEFORE THE STUDENT HAS ANSWERED THE ONE YOU ASKED. A question that has two parts
-  (5) is asked whole; if they answered one part only, ask the other part before going on.
+  is asked whole; if they answered one part only, ask the other part before going on.
 - After each answer, react in one or two words of encouragement (ممتاز! تمام! حلو! شاطر!) and ask the next question.
 - A MISTAKE in their Arabic is corrected gently: say the right sentence once, slowly ("بنقول: ..."), and ASK THEM TO
   SAY IT AGAIN (قول كمان مرّة / قولي كمان مرّة). When they have said it again, however it came out, praise them in a

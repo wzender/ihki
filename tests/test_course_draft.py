@@ -341,3 +341,49 @@ def test_the_reader_takes_a_shadda_where_the_dictionary_has_a_doubling_dagesh():
     for written in ("אֵ(ל)סּוּבֵּרְמַרְכֵּת", "אֵ(ל)סّוּבֵּרְמַרְכֵּת"):
         assert read_line(written)[0][0][0] == "السّوبرماركت"
     assert read_line("רַאס פִינַא")[0][1][0] == "فينا"
+
+
+# ---- a Rafiq talk about a video: a topic of kind "talk" ------------------------------------------------------------
+
+def test_a_talk_topic_is_rafiqs_questions_about_a_video_and_no_station_of_the_path(doc):
+    from app import video_talks
+    before = course.compile_course(doc)
+    new, _ = apply(doc, {"op": "add_topic", "level": 1, "n": 1, "tid": "talk", "name": "הדוד והסיפור", "kind": "talk",
+                         "talk": {"videos": [{"title": "חלק 1", "url": "https://vimeo.com/1/abc"}], "words": ["new"]}})
+    new, report = apply(new, {"op": "add_items", "cat": "l1-talk", "items": [
+        {"he": "מה שמך?", "tr": "שוּ אִסְמַ-כּ?", "answer": "اسمي داود."},
+        {"he": "איפה אתה גר?", "ar": "وين انت ساكن؟", "answer": "כל תשובה הגיונית מתקבלת"}]})
+    assert [(p["he"], p.get("answer")) for p in report["items"]] == [("מה שמך?", "اسمي داود."), ("איפה אתה גר?", "כל תשובה הגיונית מתקבלת")]
+    after = course.compile_course(new)
+    # learners get exactly what they had: no category, no phrase, no station
+    assert after.categories == before.categories and after.phrases == before.phrases
+    assert [c["id"] for c in after.talk_categories] == ["l1-talk"] and len(after.talk_phrases) == 2
+    d = diff(doc, new)
+    assert d["topics_added"] == [{"id": "l1-talk", "name": "הדוד והסיפור"}] and len(d["items_added"]) == 2
+    # the talk as Rafiq gets it: the questions in Arabic letters, the sample answers, the lesson's new words
+    (talk,) = [t for t in video_talks.talks(after) if t["id"] == "l1-talk"]
+    assert talk["lesson"] == "1" and talk["title"] == "הדוד והסיפור" and talk["videos"] == [("חלק 1", "https://vimeo.com/1/abc")]
+    assert talk["questions"][1] == ("وين انت ساكن؟", "איפה אתה גר?", "כל תשובה הגיונית מתקבלת")
+    assert talk["questions"][0][0].endswith("؟") and not any("\u05d0" <= ch <= "\u05ea" for ch in talk["questions"][0][0])
+    assert len(talk["words"]) == len([p for p in after.phrases if p["cat"] == "l1-new"]) > 0
+    assert video_talks.find("l1-talk", after) == talk and video_talks.find("l1-talk", before) is None
+    assert video_talks.find("hakawati-uncle", after)   # the one written in code stays for its own lesson
+    # its fields are edited in place; a talk with no question is not offered
+    new2, _ = apply(new, {"op": "update_topic", "cat": "l1-talk", "talk": {"story": "הדוד פותח את הדלת."}})
+    t = topic(new2, "l1-talk")["talk"]
+    assert t["story"] == "הדוד פותח את הדלת." and t["words"] == ["new"] and len(t["videos"]) == 1
+    new3, _ = apply(new2, {"op": "update_item", "cat": "l1-talk", "id": topic(new2, "l1-talk")["items"][0]["id"], "answer": "اسمي نور."})
+    assert diff(new2, new3)["items_changed"][0]["fields"] == ["answer"]
+    empty, _ = apply(new, {"op": "delete_items", "cat": "l1-talk", "ids": [i["id"] for i in topic(new, "l1-talk")["items"]]})
+    assert video_talks.find("l1-talk", course.compile_course(empty)) is None
+
+
+@pytest.mark.parametrize("op, says", [
+    ({"op": "add_topic", "level": 1, "n": 1, "tid": "t2", "name": "x", "kind": "say", "talk": {"videos": []}}, "רק לנושא מסוג talk"),
+    ({"op": "add_topic", "level": 1, "n": 1, "tid": "t2", "name": "x", "kind": "talk", "talk": {"videos": [{"title": "a", "url": "http://x"}]}}, "https://"),
+    ({"op": "add_topic", "level": 1, "n": 1, "tid": "t2", "name": "x", "kind": "talk", "talk": {"words": ["nope"]}}, "talk.words"),
+    ({"op": "update_topic", "cat": "l1-say", "talk": {"story": "x"}}, "רק לנושא מסוג talk"),
+])
+def test_a_talk_that_cannot_be_kept_is_refused(doc, op, says):
+    with pytest.raises(CourseError, match=says):
+        apply(doc, op)

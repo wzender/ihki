@@ -17,6 +17,7 @@ A topic: {"tid", "name", "kind" (KINDS), "ordered": bool} and either
       course dictionary) or in Hebrew letters ("tr", read as teacher texts are, words the dictionary lacks by rule); or
   "generator": {"name", "args"} with "ids": {key: id}: a conjugation table made from a word list (workbook.GENERATORS).
   and, by its kind and use, "story": {"voices": [...]}, "dialogue": {speaker: voice}, "write": {"task", "lines"},
+  "talk": {"videos", "story", "words"} (a talk topic: Rafiq's fixed questions about a video, see `talk_fields`),
   "unit", "task", "word_bank": bool (in the word bank, מילים ופעלים ‣ מילים: a learn topic's words and a topic whose
   unit is "מילה" are unless it says false; any other topic only when it says true; `in_word_bank`).
 An item's `id` is its phrase id: the page names a sentence by it and keeps the learner's scores on the device under it.
@@ -41,7 +42,13 @@ FORMAT = 1
 DEFAULT_EDITION = "פברואר 2026"
 EDITION_BLOCK = 10
 MAX_EDITION = 40
-KINDS = frozenset({"learn", "match", "say", "read", "write"})
+KINDS = frozenset({"learn", "match", "say", "read", "write", "talk"})
+# A talk topic ("talk"): the school's fixed questions about a video, which Rafiq (the daily talk, video_talks.py) asks
+# aloud, one at a time. Its items are the questions (he: the question in Hebrew, ar | tr: in Arabic, "answer": a short
+# sample answer, for Rafiq alone); its "talk" names the video's parts, what happens in it and the lesson's topics
+# whose words the video taught. It is no station of the learners' path and no practice: it compiles apart
+# (Compiled.talk_categories, talk_phrases).
+MAX_TALK_VIDEOS, MAX_TALK_STORY, MAX_ANSWER = 6, 6000, 400
 NO_ITEMS = frozenset({"match", "write"})   # a matching game deals the lesson's words; a writing task has a task
 ID_LIMIT = 1_000_000   # main.TEXT_BASE: the teacher texts' phrase ids start there
 
@@ -58,6 +65,41 @@ class Compiled:
     categories: list[dict]
     phrases: list[dict]   # each with its "id" and "key"
     guessed: dict[str, list[str]] = field(default_factory=dict)   # topic id -> words read by rule
+    talk_categories: list[dict] = field(default_factory=list)   # the talk topics (Rafiq's), never on the path
+    talk_phrases: list[dict] = field(default_factory=list)      # their questions
+
+    @property
+    def all_categories(self) -> list[dict]:
+        return self.categories + self.talk_categories
+
+    @property
+    def all_phrases(self) -> list[dict]:
+        return self.phrases + self.talk_phrases
+
+
+def talk_fields(value, tids: set[str] | None = None) -> dict:
+    """A talk topic's own fields as the course keeps them: {"videos": [{"title", "url"}], "story": what happens in
+    the video (for Rafiq, to judge an answer's content), "words": [tids of the lesson's topics whose words the video
+    taught]}; CourseError for anything else. `tids`: the lesson's topics, when the words are to be checked."""
+    if value is None:
+        value = {}
+    if not isinstance(value, dict) or set(value) - {"videos", "story", "words"}:
+        raise CourseError('talk הוא אובייקט כמו {"videos": [{"title": "חלק 1", "url": "https://vimeo.com/..."}], '
+                          '"story": "מה קורה בסרטון", "words": ["new"]}')
+    videos = value.get("videos") or []
+    if not isinstance(videos, list) or len(videos) > MAX_TALK_VIDEOS or any(
+            not isinstance(v, dict) or set(v) - {"title", "url"} or not str(v.get("title") or "").strip()
+            or not re.match(r"https://[^\s]+$", str(v.get("url") or "")) for v in videos):
+        raise CourseError(f"talk.videos: עד {MAX_TALK_VIDEOS} סרטונים, לכל אחד title וכתובת url שמתחילה ב-https://")
+    story = value.get("story") or ""
+    if not isinstance(story, str) or len(story) > MAX_TALK_STORY:
+        raise CourseError(f"talk.story: טקסט של עד {MAX_TALK_STORY} תווים")
+    words = value.get("words") or []
+    if not isinstance(words, list) or any(not isinstance(w, str) or not w.strip() for w in words) \
+            or (tids is not None and any(w not in tids for w in words)):
+        raise CourseError("talk.words: רשימת מזהי נושאים (tid) של אותו שיעור, למשל [\"new\"]")
+    return {"videos": [{"title": " ".join(str(v["title"]).split()), "url": str(v["url"])} for v in videos],
+            "story": story.strip(), "words": [w.strip() for w in words]}
 
 
 def edition_of(level: dict) -> str:
@@ -277,6 +319,15 @@ def validate(doc: dict) -> None:
                     raise CourseError(f"{where}: לנושא מסוג {kind} אין פריטים משלו")
                 if "word_bank" in topic and (not isinstance(topic["word_bank"], bool) or kind in NO_ITEMS):
                     raise CourseError(f"{where}: word_bank הוא true או false, ורק לנושא שיש בו פריטים")
+                if ("talk" in topic) != (kind == "talk"):
+                    raise CourseError(f"{where}: talk שייך רק לנושא מסוג talk (שיחת רפיק על סרטון)")
+                if kind == "talk":
+                    try:
+                        talk_fields(topic["talk"], {t.get("tid") for t in lesson.get("topics") or [] if t.get("kind") != "talk"})
+                    except CourseError as e:
+                        raise CourseError(f"{where}: {e}") from None
+                    if "generator" in topic or any(len(str(i.get("answer") or "")) > MAX_ANSWER for i in topic.get("items") or []):
+                        raise CourseError(f"{where}: שאלות השיחה הן פריטים רגילים, ותשובה לדוגמה של עד {MAX_ANSWER} תווים")
                 if kind == "write" and not isinstance(topic.get("write"), dict):
                     raise CourseError(f"{where}: לנושא כתיבה חסרה המשימה")
                 if "generator" in topic:
@@ -326,6 +377,7 @@ def compile_course(doc: dict) -> Compiled:
     Arabic script is not in the course dictionary, or when a generated table's forms and their ids do not match."""
     validate(doc)
     levels, lessons, categories, phrases, guessed = [], [], [], [], {}
+    talk_categories, talk_phrases = [], []
     for level in doc["levels"]:
         number, written = level["level"], {lesson["n"]: lesson for lesson in level.get("lessons") or []}
         levels.append({"id": str(number), "name": level["name"], "edition": edition_of(level)})
@@ -340,6 +392,12 @@ def compile_course(doc: dict) -> Compiled:
             learn_tid = next((t["tid"] for t in lesson["topics"] if t["kind"] == "learn"), None)
             for topic in lesson["topics"]:
                 cat = cat_of(number, lesson["n"], topic["tid"])
+                if topic["kind"] == "talk":   # Rafiq's questions: apart from the path and the practice
+                    talk = talk_fields(topic["talk"])
+                    talk_categories.append({"id": cat, "name": topic["name"], "lesson": workbook.lesson_id(number, lesson["n"]),
+                                            "talk": {**talk, "words": [cat_of(number, lesson["n"], t) for t in talk["words"]]}})
+                    talk_phrases.extend(_talk_questions(cat, topic))
+                    continue
                 categories.append(_category(cat, topic, number, lesson["n"], learn_tid))
                 if topic["kind"] in NO_ITEMS:
                     continue
@@ -347,7 +405,22 @@ def compile_course(doc: dict) -> Compiled:
                 if words:
                     guessed[cat] = words
                 phrases.extend(made)
-    return Compiled(levels, lessons, categories, phrases, guessed)
+    return Compiled(levels, lessons, categories, phrases, guessed, talk_categories, talk_phrases)
+
+
+def _talk_questions(cat: str, topic: dict) -> list[dict]:
+    """A talk topic's questions as phrases of their own: the Arabic as it is written (ar), or read from the Hebrew
+    letters (tr) by the rules, with no need for the course's dictionary: Rafiq says them, nobody is scored on them."""
+    out = []
+    for seq, item in enumerate(topic.get("items") or []):
+        ar = item.get("ar")
+        if not ar:
+            ar = " ".join(word for word, _tr, _ipas in read_line(item["tr"])[0])
+            if item["tr"].rstrip().endswith("?"):
+                ar += "؟"
+        out.append({"id": item["id"], "key": item["key"], "cat": cat, "he": item["he"], "tr": item.get("tr") or "",
+                    "variants": [(ar, "")], "seq": seq, **({"answer": item["answer"]} if item.get("answer") else {})})
+    return out
 
 
 def in_word_bank(topic: dict) -> bool:

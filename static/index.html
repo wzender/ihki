@@ -9793,7 +9793,7 @@ let COURSE_STATUS=null, courseStatusLoading=false, courseStatusError="";
    versions list publishes an earlier version again (a rollback). Every action is a button; nothing needs dragging. */
 let courseEdition="", courseAddingEdition=false;   // the edition the workbook tab shows; none when it opens, so it opens on the list of editions
 let COURSE_TAB=null, courseTabError="", courseTabLoading=false, courseTopic=null, courseTopicCat="", courseDiff=null, courseMsg="";
-const COURSE_KINDS={learn:"היכרות",match:"התאמה",say:"אמירה",read:"קריאה",write:"כתיבה"};
+const COURSE_KINDS={learn:"היכרות",match:"התאמה",say:"אמירה",read:"קריאה",write:"כתיבה",talk:"שיחת רפיק"};
 const hasArabicLetters=t=>/[؀-ۿ]/.test(t);
 async function courseJson(url,opts){
   const res=await api(url,opts), d=await res.json().catch(()=>({}));

@@ -319,6 +319,8 @@ def outline(doc: dict, level: int | None = None) -> list[dict]:
                          "name": t["name"], "kind": t["kind"], "generated": "generator" in t,
                          "size": len(t.get("items") or t.get("ids") or {}),
                          **({"story": t["story"]} if "story" in t else {}),
+                         **({"talk": {"videos": len(t["talk"].get("videos") or []), "story": bool(t["talk"].get("story")),
+                                      "words": t["talk"].get("words") or []}} if "talk" in t else {}),
                          **({"word_bank": True} if course.in_word_bank(t) else {})} for t in lesson["topics"]]}
             for lesson in sorted(lv.get("lessons") or [], key=lambda lesson: place[lesson["n"]])],
             # the level's lessons not written yet, as learners see them (coming soon)

@@ -251,3 +251,34 @@ def test_a_talk_of_the_schools_fixed_questions_about_a_video(openai):
                       json={"scenario": "morning", "gender": "m", "partner": "rafiq"}).json()
         d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
         assert "closes_on" not in d and "never ask them to repeat it" in openai.seen[-1][2]["session"]["instructions"]
+
+
+def test_a_talk_written_in_the_course_is_offered_and_asked_by_rafiq(openai):
+    """A topic of kind "talk" in the course (written through the MCP's course tools) is a talk as the one in code is:
+    listed for the managers' Rafiq with its videos, and asked with its questions, sample answers and word topics."""
+    import copy
+    from app import course, course_draft
+    doc, was = copy.deepcopy(course.document()), course.current()
+    new, _ = course_draft.apply(doc, {"op": "add_topic", "level": 1, "n": 1, "tid": "talk", "name": "הדוד והסיפור", "kind": "talk",
+                                      "talk": {"videos": [{"title": "חלק 1", "url": "https://vimeo.com/1258592918/5ad885294a"}],
+                                               "story": "הדוד פותח את הדלת ופניו חיוורות.", "words": ["new"]}})
+    new, _ = course_draft.apply(new, {"op": "add_items", "cat": "l1-talk", "items": [
+        {"he": "איך היו פני הדוד?", "ar": "كيف كان وجه الخال؟", "answer": "كان وجهه شاحب."},
+        {"he": "ומה אתה עושה?", "ar": "وانت شو بتعمل؟", "answer": "כל תשובה הגיונית מתקבלת"}]})
+    course.use(new, course.compile_course(new))
+    try:
+        with client(MorningAuth(), FakeClient()) as c:
+            listed = c.get("/api/tutor", headers=bearer("teacher")).json()["video_talks"]
+            assert [(t["id"], t["lesson"], t["questions"]) for t in listed] == [("l1-talk", "1", 2), ("hakawati-uncle", "6.2", 7)]
+            assert listed[0]["videos"][0]["embed"].startswith("https://player.vimeo.com/video/1258592918?")
+            chat = c.post("/api/tutor/start", headers=bearer("teacher"),
+                          json={"scenario": "morning", "gender": "m", "partner": "rafiq", "talk": "l1-talk"}).json()
+            assert chat["turns"] == 4
+            d = c.post("/api/tutor/live", json={"id": chat["id"], "engine": "openai"}, headers=bearer("teacher")).json()
+            assert d["least"] == 2
+            rules = openai.seen[-1][2]["session"]["instructions"]
+            assert "1. كيف كان وجه الخال؟   (in Hebrew: איך היו פני הדוד?)" in rules and "1. كان وجهه شاحب." in rules
+            assert "WHAT HAPPENS IN THE VIDEO:\nהדוד פותח את הדלת ופניו חיוורות." in rules and "THE VIDEO'S WORDS" in rules
+            assert "«הדוד והסיפור»" in rules and "THE 2 QUESTIONS" in rules
+    finally:
+        course.use(doc, was)
